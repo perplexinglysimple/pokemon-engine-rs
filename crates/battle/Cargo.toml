@@ -1,0 +1,12 @@
+[package]
+name = "rp-battle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rp-core = { path = "../core" }
+rp-pokemon = { path = "../pokemon" }
+serde.workspace = true
+thiserror.workspace = true
+
