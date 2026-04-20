@@ -1,0 +1,280 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "dataset_key": "battle-test-snapshot",
+    "generation": "Gen1",
+    "mechanics_flavor": "CartridgeAccurate",
+    "revisions": [
+      {
+        "source": "fixtures/battle_snapshot.json",
+        "fetched_at": "2026-04-17T00:00:00Z",
+        "upstream_revision": "battle-test-rev",
+        "schema_version": 1
+      }
+    ]
+  },
+  "snapshot": {
+    "pokemon": [
+      {
+        "id": 1,
+        "species_id": 1,
+        "name": "Bulbasaur",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "primary_type": "Grass",
+        "secondary_type": "Poison",
+        "ability_ids": [1],
+        "item_ids": [1]
+      },
+      {
+        "id": 2,
+        "species_id": 4,
+        "name": "Charmander",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "primary_type": "Fire",
+        "secondary_type": null,
+        "ability_ids": [2],
+        "item_ids": [2]
+      },
+      {
+        "id": 3,
+        "species_id": 7,
+        "name": "Squirtle",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "primary_type": "Water",
+        "secondary_type": null,
+        "ability_ids": [3],
+        "item_ids": []
+      }
+    ],
+    "moves": [
+      {
+        "id": 1,
+        "name": "Vine Whip",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "power": 45,
+        "accuracy": 100,
+        "move_type": "Grass",
+        "is_physical": true
+      },
+      {
+        "id": 2,
+        "name": "Ember",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "power": 40,
+        "accuracy": 100,
+        "move_type": "Fire",
+        "is_physical": false
+      },
+      {
+        "id": 3,
+        "name": "Tackle",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "power": 40,
+        "accuracy": 95,
+        "move_type": "Normal",
+        "is_physical": true
+      },
+      {
+        "id": 4,
+        "name": "Water Gun",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "power": 40,
+        "accuracy": 100,
+        "move_type": "Water",
+        "is_physical": false
+      }
+    ],
+    "abilities": [
+      {
+        "id": 1,
+        "name": "Overgrow",
+        "generation": "Gen3",
+        "is_main_series": true,
+        "short_effect": null,
+        "pokemon_ids": [1]
+      },
+      {
+        "id": 2,
+        "name": "Blaze",
+        "generation": "Gen3",
+        "is_main_series": true,
+        "short_effect": null,
+        "pokemon_ids": [2]
+      },
+      {
+        "id": 3,
+        "name": "Torrent",
+        "generation": "Gen3",
+        "is_main_series": true,
+        "short_effect": null,
+        "pokemon_ids": [3]
+      }
+    ],
+    "items": [
+      {
+        "id": 1,
+        "name": "Miracle Seed",
+        "generation": "Gen2",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "cost": 2000,
+        "fling_power": null,
+        "category": "held-items",
+        "held_by_pokemon_ids": [1]
+      },
+      {
+        "id": 2,
+        "name": "Charcoal",
+        "generation": "Gen2",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "cost": 9800,
+        "fling_power": null,
+        "category": "held-items",
+        "held_by_pokemon_ids": [2]
+      }
+    ],
+    "learnsets": [
+      {
+        "pokemon_id": 1,
+        "move_id": 1,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 13
+      },
+      {
+        "pokemon_id": 1,
+        "move_id": 3,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 1
+      },
+      {
+        "pokemon_id": 2,
+        "move_id": 2,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 9
+      },
+      {
+        "pokemon_id": 2,
+        "move_id": 3,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 1
+      },
+      {
+        "pokemon_id": 3,
+        "move_id": 3,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 1
+      },
+      {
+        "pokemon_id": 3,
+        "move_id": 4,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 15
+      }
+    ],
+    "forms": [],
+    "type_chart": [
+      {
+        "attacking_type": "Grass",
+        "defending_type": "Fire",
+        "modifier_percent": 50
+      },
+      {
+        "attacking_type": "Grass",
+        "defending_type": "Water",
+        "modifier_percent": 200
+      },
+      {
+        "attacking_type": "Grass",
+        "defending_type": "Grass",
+        "modifier_percent": 50
+      },
+      {
+        "attacking_type": "Grass",
+        "defending_type": "Poison",
+        "modifier_percent": 50
+      },
+      {
+        "attacking_type": "Fire",
+        "defending_type": "Grass",
+        "modifier_percent": 200
+      },
+      {
+        "attacking_type": "Fire",
+        "defending_type": "Water",
+        "modifier_percent": 50
+      },
+      {
+        "attacking_type": "Fire",
+        "defending_type": "Fire",
+        "modifier_percent": 50
+      },
+      {
+        "attacking_type": "Water",
+        "defending_type": "Fire",
+        "modifier_percent": 200
+      },
+      {
+        "attacking_type": "Water",
+        "defending_type": "Grass",
+        "modifier_percent": 50
+      }
+    ]
+  }
+}

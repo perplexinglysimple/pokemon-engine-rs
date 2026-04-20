@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Smogon calc harness
+        run: npm ci --prefix crates/battle/smogon
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Run live PokeAPI integration test
+        run: cargo test -p rp-pokemon --test pokeapi_live -- --ignored
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Smogon calc harness
+        run: npm ci --prefix crates/battle/smogon
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Collect coverage
+        shell: bash
+        run: |
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov test --workspace --no-report
+          cargo llvm-cov test -p rp-pokemon --test pokeapi_live --no-report -- --ignored
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report
+
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov
+          path: lcov.info

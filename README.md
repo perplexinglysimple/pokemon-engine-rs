@@ -1,117 +1,207 @@
 # rustpoke
 
-Initial multi-crate Rust workspace for a multi-generation Pokemon battle simulator.
+Multi-crate Rust workspace for a multi-generation Pokemon battle simulator.
 
-## Crates
+The codebase is split so reference data, shared identifiers, and battle logic can evolve independently:
 
-- `rp-core`: shared IDs, generation/version-group types, and common traits.
-- `rp-pokemon`: immutable Pokemon reference-data structures and snapshot traits.
-- `rp-battle`: battle engine scaffolding, generation-aware mechanics traits, and differential-test harness placeholders.
+- `rp-core` owns IDs, generations, mechanics flavor, and supported version-group validation.
+- `rp-pokemon` owns normalized reference data, snapshot loading/saving, and PokeAPI import/snapshot generation.
+- `rp-battle` owns battle-state and mechanics scaffolding, plus the reduced proof-friendly model for later Verus work.
 
-## Scope
+## Current state
 
-This initial setup separates:
+`rp-pokemon` is the most complete crate in the workspace today.
 
-- data concerns from mechanics concerns
-- generation-wide behavior from version-group overrides
-- engine code from test fixtures used for reference parity
+It supports:
 
-## Testing strategy
+- normalized JSON snapshots as a single file or directory layout
+- loading snapshots from disk
+- refreshing snapshots from remote JSON over HTTP
+- importing selected resources from PokeAPI into the normalized schema
+- crawling a full generation from PokeAPI into the normalized schema
+- form metadata for Mega Evolution and Gigantamax
+- version-group validation and version-group-aware form availability
+- optional retry/backoff and raw-response source caching during imports
+- a CLI for snapshot generation
 
-The `rp-battle` crate includes baseline tests that enforce the expected generation/version wiring and define a trait for plugging in known-good references such as Pokemon Showdown derived fixtures.
+The battle crate is still scaffolding. It has generation/version-group wiring, a stub mechanics implementation, reference-case interfaces, and a reduced-state model for invariant/proof work, but it is not a full battle engine yet.
 
-The workspace compiles and the baseline test suite passes with `cargo test`.
+## Battle parity roadmap
 
-We will use https://github.com/smogon/damage-calc as a source of truth for battle mechanics and expected outcomes, and we will implement a test fixture that can be used to verify our implementation against their reference data.
+`rp-battle` should grow by landing small, reference-checked parity slices instead of trying to jump straight to a full engine.
 
-## Data sources
+Current sequencing:
 
-`rp-pokemon` should start with JSON-only loading:
+1. Singles turn order parity
+   - speed-based move ordering for currently supported damaging moves
+   - deterministic tie handling until explicit RNG/tie policy is modeled
+   - keep switches resolving before move execution
+2. Singles hit-flow parity
+   - type immunity short-circuiting
+   - accuracy/evasion handling in turn resolution
+   - explicit miss events and no-damage outcomes
+3. Singles damage-flow parity
+   - critical hits
+   - random damage roll selection
+   - generation-specific modifiers where current stub logic is incomplete
+4. Singles post-move parity
+   - faint sequencing
+   - end-of-turn and residual effect hooks
+   - forced switch hooks after KO where applicable
+5. Action-generation parity
+   - enumerate legal moves and switches from a live `BattleState`
+   - prevent illegal selections from being offered, not just rejected
+6. Generation expansion
+   - make mechanics differences explicit per generation/version-group
+   - widen validated singles support before attempting doubles
 
-- remote fetch mode for pulling authoritative upstream data into a local JSON snapshot
-- local snapshot mode for loading a JSON file or JSON download directory from a configured path
+Execution rules for this roadmap:
 
-Initial implementation target:
+- each parity slice should start with fixture-backed or differential tests
+- engine changes should be the minimum needed to satisfy those tests
+- `rp-pokemon` remains immutable legality/reference data; live battle rules stay in `rp-battle`
 
-- use PokeAPI for broad structured species, move, item, ability, generation, and version-group data
-- support checked-in or user-provided JSON snapshot files so the simulator can run offline and avoid repeated network fetches
-- store snapshot provenance in `DataRevision`, including source URL or file path, fetch timestamp, and upstream revision when available
-- defer SQLite until the JSON import path and snapshot schema are stable
+## Repository layout
 
-## TODO
+### Top level
 
-- Implement `rp-pokemon` JSON loading for:
-  - a single snapshot JSON file
-  - a directory of per-resource JSON files
-  - remote fetch plus local JSON cache refresh
-- Define a stable internal snapshot schema that normalizes:
-  - species
-  - forms
-  - moves
-  - abilities
-  - items
-  - learnsets
-  - type chart data
-  - version-group overrides
-- Add JSON-loading requirements:
-  - schema-version field for forward-compatible snapshot parsing
-  - source metadata in `DexSnapshotMeta` and `DataRevision`
-  - validation errors for missing required fields, unknown enum values, and version-group mismatches
-  - deterministic parsing so the same JSON input produces the same in-memory snapshot
-  - explicit path-based configuration for `--snapshot-file` and `--snapshot-dir` style consumers
-- Add JSON-loading tests for:
-  - happy-path decode of a complete snapshot
-  - directory-based assembly into a single `DexSnapshot`
-  - malformed JSON and schema mismatch failures
-  - missing file, duplicate entry, and unsupported version-group failures
-- Expand `VersionGroup` coverage with explicit support for at least:
-  - `red-blue`, `yellow`
-  - `gold-silver`, `crystal`
-  - `ruby-sapphire`, `emerald`, `firered-leafgreen`
-  - `diamond-pearl`, `platinum`, `heartgold-soulsilver`
-  - `black-white`, `black-2-white-2`
-  - `x-y`, `omega-ruby-alpha-sapphire`
-  - `sun-moon`, `ultra-sun-ultra-moon`, `lets-go-pikachu-lets-go-eevee`
-  - `sword-shield`, `brilliant-diamond-shining-pearl`, `legends-arceus`
-  - `scarlet-violet`
-- Replace `StubMechanics` with real generation-aware mechanics modules.
-- Break battle mechanics delivery into milestones:
-  - Gen 1 baseline: stat stage rules, crit behavior, type chart, fixed-damage moves, no abilities/items
-  - Gen 2: held items, split special stats into SpA/SpD, weather, friendship and badge-adjacent data exclusions
-  - Gen 3: abilities, natures, EV-era assumptions, double-battle field support
-  - Gen 4: physical/special move split, updated move/item interactions
-  - Gen 5: hidden abilities, weather-war edge cases, gems, multi-hit and recoil parity checks
-  - Gen 6: Fairy type, Mega Evolution hooks, updated crit and burn rules
-  - Gen 7: Z-Moves, terrain system completeness, Ultra-specific version-group deltas
-  - Gen 8: Dynamax, BDSP/Legends Arceus divergence handling where battle rules differ
-  - Gen 9: Terastallization, Stellar type support, latest move/item/ability deltas
-- Add battle-state data beyond generation metadata, including:
-  - sides and active battlers
-  - stat boosts and volatile status
-  - weather, terrain, rooms, hazards, screens, and side conditions
-  - turn order and residual-effect processing
-- Build a differential-test harness that imports or mirrors `smogon/damage-calc` reference cases and checks `rp-battle` outputs against them.
-- Add focused unit tests for:
-  - per-generation formula invariants
-  - version-group-specific move, item, and learnset changes
-  - regression cases from upstream calc parity mismatches
-- Add a Verus verification track with a reduced proof model:
-  - isolate proof-friendly pure functions for stat math, damage bounds, HP updates, and reduced turn transitions
-  - keep verified modules free of I/O, serde, and runtime data-loading concerns
-- Prove damage-range ordering with Verus:
-  - `min <= max` for every returned `DamageRange`
-  - every sampled or derived roll stays within `[min, max]`
-  - damage modifiers preserve ordering after flooring or clamping steps
-- Prove bounded stat calculations with Verus:
-  - base stat derivations stay within generation-specific integer bounds
-  - stage modifiers cannot produce out-of-range attack or defense values
-  - intermediate arithmetic does not overflow the chosen integer representation
-- Prove nonnegative HP transitions with Verus:
-  - damage application cannot increase HP
-  - healing cannot reduce HP
-  - post-transition HP always satisfies `0 <= hp <= max_hp`
-- Prove reduced battle-state transition invariants with Verus:
-  - turn transitions preserve valid active battler indices
-  - fainted battlers cannot become active without an explicit replacement transition
-  - side-condition counters and weather counters remain within declared bounds
-  - terminal states remain terminal unless an explicit reset or new-battle transition occurs
+- `crates/`: all Rust crates in the workspace
+- `.github/workflows/`: CI jobs for tests and coverage
+- `Agents.md`: local agent guidance used while editing this repo
+- `lcov.info`: generated LCOV coverage output when coverage is run locally
+
+### `crates/core`
+
+- [crates/core/src/ids.rs](/home/george/repos/rustpoke/crates/core/src/ids.rs): typed newtype IDs for Pokemon, species, moves, abilities, and items
+- [crates/core/src/mechanics.rs](/home/george/repos/rustpoke/crates/core/src/mechanics.rs): `Generation`, `MechanicsFlavor`, `VersionGroup`, and the supported version-group catalog/validation rules
+- [crates/core/src/lib.rs](/home/george/repos/rustpoke/crates/core/src/lib.rs): re-exports for the crate’s public API
+
+### `crates/pokemon`
+
+- [crates/pokemon/src/dex.rs](/home/george/repos/rustpoke/crates/pokemon/src/dex.rs): normalized immutable reference-data structs such as `PokemonData`, `MoveData`, `ItemData`, `LearnsetEntry`, `PokemonFormData`, and the static type chart
+- [crates/pokemon/src/snapshot.rs](/home/george/repos/rustpoke/crates/pokemon/src/snapshot.rs): top-level snapshot metadata and aggregate snapshot container types
+- [crates/pokemon/src/loader.rs](/home/george/repos/rustpoke/crates/pokemon/src/loader.rs): snapshot file/directory loading, remote refresh, saving, sorting, and validation
+- [crates/pokemon/src/importer.rs](/home/george/repos/rustpoke/crates/pokemon/src/importer.rs): public importer API and importer configuration
+- [crates/pokemon/src/importer/api.rs](/home/george/repos/rustpoke/crates/pokemon/src/importer/api.rs): PokeAPI wire structs plus transport helpers, retries, and optional source-cache reads/writes
+- [crates/pokemon/src/importer/normalize.rs](/home/george/repos/rustpoke/crates/pokemon/src/importer/normalize.rs): normalization logic from PokeAPI responses into the local snapshot schema
+- [crates/pokemon/src/importer/tests.rs](/home/george/repos/rustpoke/crates/pokemon/src/importer/tests.rs): importer unit tests with mocked HTTP responses
+- [crates/pokemon/src/bin/rp-pokemon-snapshot.rs](/home/george/repos/rustpoke/crates/pokemon/src/bin/rp-pokemon-snapshot.rs): CLI binary for generating snapshots
+- [crates/pokemon/tests/json_loader.rs](/home/george/repos/rustpoke/crates/pokemon/tests/json_loader.rs): fixture-backed integration tests for snapshot loading
+- [crates/pokemon/tests/cli_snapshot.rs](/home/george/repos/rustpoke/crates/pokemon/tests/cli_snapshot.rs): integration tests for the snapshot-generation CLI
+- [crates/pokemon/tests/pokeapi_live.rs](/home/george/repos/rustpoke/crates/pokemon/tests/pokeapi_live.rs): ignored live-network test against real PokeAPI
+- `crates/pokemon/tests/fixtures/`: checked-in example snapshots used by loader tests
+
+### `crates/battle`
+
+- [crates/battle/src/mechanics.rs](/home/george/repos/rustpoke/crates/battle/src/mechanics.rs): battle mechanics trait and current `StubMechanics`
+- [crates/battle/src/state.rs](/home/george/repos/rustpoke/crates/battle/src/state.rs): minimal battle-state wrapper carrying generation, flavor, version group, and battle style
+- [crates/battle/src/reference.rs](/home/george/repos/rustpoke/crates/battle/src/reference.rs): interfaces for differential/reference-case validation
+- [crates/battle/src/reduced.rs](/home/george/repos/rustpoke/crates/battle/src/reduced.rs): reduced pure battle-state model used to express and test damage/HP/transition invariants ahead of Verus integration
+- [crates/battle/tests/reference_contract.rs](/home/george/repos/rustpoke/crates/battle/tests/reference_contract.rs): tests around reference-case version-group wiring
+- [crates/battle/tests/workspace_layout.rs](/home/george/repos/rustpoke/crates/battle/tests/workspace_layout.rs): tests around battle-state generation/version-group capture
+
+## `rp-pokemon` snapshot schema
+
+Schema version `1` is the current supported normalized JSON format.
+
+Snapshot metadata:
+
+- `meta.schema_version`
+- `meta.dataset_key`
+- `meta.generation`
+- `meta.mechanics_flavor`
+- `meta.revisions`
+
+Snapshot payload:
+
+- `snapshot.pokemon`
+- `snapshot.moves`
+- `snapshot.abilities`
+- `snapshot.items`
+- `snapshot.learnsets`
+- `snapshot.forms`
+- `snapshot.type_chart`
+
+Directory snapshots use:
+
+- `meta.json`
+- `pokemon.json`
+- `moves.json`
+- `abilities.json`
+- `items.json`
+- `learnsets.json`
+- `forms.json`
+- `type_chart.json`
+
+Form records currently include:
+
+- base/default form linkage
+- `introduced_in_version_group_key`
+- `battle_mechanic` for Mega Evolution and Gigantamax
+- inferred `required_item_id` for Mega Stones when the item is present in the imported data
+
+## CLI
+
+Binary:
+
+- `rp-pokemon-snapshot`
+
+It supports:
+
+- selected imports from PokeAPI
+- full-generation imports
+- output to one snapshot file or a directory snapshot
+- automatic `fetched_at` population in UTC RFC3339 format
+- optional request retry count and retry backoff
+- optional raw upstream response cache directory
+
+Example selected import:
+
+```bash
+rp-pokemon-snapshot \
+  --generation gen3 \
+  --version-group ruby-sapphire \
+  --mechanics-flavor cartridge-accurate \
+  --pokemon treecko \
+  --move tackle \
+  --ability overgrow \
+  --item oran-berry \
+  --output-file snapshot.json
+```
+
+Example full-generation import:
+
+```bash
+rp-pokemon-snapshot \
+  --generation gen1 \
+  --version-group red-blue \
+  --mechanics-flavor cartridge-accurate \
+  --full-generation \
+  --source-cache-dir .pokeapi-cache \
+  --output-dir snapshots/gen1-red-blue
+```
+
+## Testing
+
+Main local commands:
+
+- `cargo test --workspace`
+- `cargo test -p rp-pokemon`
+- `cargo test -p rp-pokemon --test pokeapi_live -- --ignored`
+
+Coverage is collected with `cargo-llvm-cov`, and the generated LCOV file is written to [lcov.info](/home/george/repos/rustpoke/lcov.info).
+
+## What is not done yet
+
+Outside `rp-pokemon`, the biggest remaining work is in `rp-battle`:
+
+- replace `StubMechanics` with real generation-aware damage and rules logic
+- expand `BattleState` from metadata wiring into full per-side, per-battler, move-selection, and effect-tracking state
+- define battle actions and turn resolution flow for at least singles before widening to doubles
+- connect `rp-battle` to `rp-pokemon` snapshot data for legal move, species, item, ability, and form lookups during simulation
+- add reference-case fixtures and a differential harness that verifies rules against [Pokemon Showdown Calc](https://calc.pokemonshowdown.com/) and the underlying [`smogon/damage-calc`](https://github.com/smogon/damage-calc) implementation
+- grow the reduced model into a proof-oriented boundary around invariants that should also hold in the full engine
+- connect the reduced proof model to real formal verification work with Verus, using the local checkout at `../versus`
+- rp-battle will also give all possible actions for a given battle state
+
+`rp-pokemon` is intentionally limited to normalized reference data. Temporary battle-state effects, live combat mutations, and rules execution belong in `rp-battle`, not in snapshot data.

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "dataset_key": "gen1-red-blue",
+  "generation": "Gen1",
+  "mechanics_flavor": "CartridgeAccurate",
+  "revisions": [
+    {
+      "source": "fixtures/sample_snapshot_dir",
+      "fetched_at": "2026-04-17T00:00:00Z",
+      "upstream_revision": "sample-dir-rev",
+      "schema_version": 1
+    }
+  ]
+}

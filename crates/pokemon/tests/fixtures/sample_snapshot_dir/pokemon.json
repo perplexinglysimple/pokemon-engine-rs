@@ -1,0 +1,38 @@
+[
+  {
+    "id": 2,
+    "species_id": 2,
+    "name": "Ivysaur",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "primary_type": "Grass",
+    "secondary_type": "Poison",
+    "ability_ids": [
+      1
+    ],
+    "item_ids": [
+      1
+    ]
+  },
+  {
+    "id": 1,
+    "species_id": 1,
+    "name": "Bulbasaur",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "primary_type": "Grass",
+    "secondary_type": "Poison",
+    "ability_ids": [
+      1
+    ],
+    "item_ids": [
+      1
+    ]
+  }
+]

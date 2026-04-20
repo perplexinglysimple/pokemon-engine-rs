@@ -1,0 +1,22 @@
+[
+  {
+    "id": 2,
+    "name": "Chlorophyll",
+    "generation": "Gen1",
+    "is_main_series": true,
+    "short_effect": "Boosts speed in sunshine.",
+    "pokemon_ids": [
+      2
+    ]
+  },
+  {
+    "id": 1,
+    "name": "Overgrow",
+    "generation": "Gen1",
+    "is_main_series": true,
+    "short_effect": "Boosts grass-type moves in a pinch.",
+    "pokemon_ids": [
+      1
+    ]
+  }
+]

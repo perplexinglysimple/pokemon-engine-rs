@@ -1,0 +1,28 @@
+[
+  {
+    "id": 2,
+    "name": "Tackle",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "power": 35,
+    "accuracy": 95,
+    "move_type": "Normal",
+    "is_physical": true
+  },
+  {
+    "id": 1,
+    "name": "Pound",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "power": 40,
+    "accuracy": 100,
+    "move_type": "Normal",
+    "is_physical": true
+  }
+]

@@ -1,0 +1,12 @@
+[
+  {
+    "attacking_type": "Fire",
+    "defending_type": "Water",
+    "modifier_percent": 50
+  },
+  {
+    "attacking_type": "Fire",
+    "defending_type": "Grass",
+    "modifier_percent": 200
+  }
+]

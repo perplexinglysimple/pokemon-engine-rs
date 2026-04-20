@@ -1,0 +1,20 @@
+[
+  {
+    "pokemon_id": 2,
+    "species_id": 2,
+    "name": "ivysaur",
+    "form_name": "default",
+    "is_default": true,
+    "is_battle_only": false,
+    "is_mega": false
+  },
+  {
+    "pokemon_id": 1,
+    "species_id": 1,
+    "name": "bulbasaur",
+    "form_name": "default",
+    "is_default": true,
+    "is_battle_only": false,
+    "is_mega": false
+  }
+]

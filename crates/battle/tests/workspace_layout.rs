@@ -1,5 +1,5 @@
-use rp_battle::{BattleState, BattleStyle};
 use rp_battle::mechanics::StubMechanics;
+use rp_battle::{BattleState, BattleStyle};
 use rp_core::{Generation, MechanicsFlavor, VersionGroup};
 
 #[test]
@@ -17,4 +17,3 @@ fn battle_state_captures_generation_and_version_group() {
     assert_eq!(state.flavor, MechanicsFlavor::ShowdownCompetitive);
     assert_eq!(state.version_group.key, "platinum");
 }
-

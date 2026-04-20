@@ -1,0 +1,22 @@
+[
+  {
+    "pokemon_id": 2,
+    "move_id": 2,
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "learn_method_key": "level-up",
+    "level_learned_at": 9
+  },
+  {
+    "pokemon_id": 1,
+    "move_id": 1,
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "learn_method_key": "level-up",
+    "level_learned_at": 7
+  }
+]

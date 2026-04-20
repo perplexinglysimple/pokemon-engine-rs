@@ -1,0 +1,9 @@
+{
+  "name": "rp-battle-smogon-harness",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "dependencies": {
+    "@smogon/calc": "^0.11.0"
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "dataset_key": "gen1-red-blue",
+    "generation": "Gen1",
+    "mechanics_flavor": "CartridgeAccurate",
+    "revisions": [
+      {
+        "source": "fixtures/sample_snapshot.json",
+        "fetched_at": "2026-04-17T00:00:00Z",
+        "upstream_revision": "sample-rev",
+        "schema_version": 1
+      }
+    ]
+  },
+  "snapshot": {
+    "pokemon": [
+      {
+        "id": 1,
+        "species_id": 1,
+        "name": "Bulbasaur",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "primary_type": "Grass",
+        "secondary_type": "Poison",
+        "ability_ids": [
+          1
+        ],
+        "item_ids": [
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "id": 1,
+        "name": "Pound",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "power": 40,
+        "accuracy": 100,
+        "move_type": "Normal",
+        "is_physical": true
+      }
+    ],
+    "abilities": [
+      {
+        "id": 1,
+        "name": "Overgrow",
+        "generation": "Gen1",
+        "is_main_series": true,
+        "short_effect": "Boosts grass-type moves in a pinch.",
+        "pokemon_ids": [
+          1
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": 1,
+        "name": "Potion",
+        "generation": "Gen1",
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "cost": 300,
+        "fling_power": null,
+        "category": "medicine",
+        "held_by_pokemon_ids": [
+          1
+        ]
+      }
+    ],
+    "learnsets": [
+      {
+        "pokemon_id": 1,
+        "move_id": 1,
+        "version_group": {
+          "generation": "Gen1",
+          "key": "red-blue"
+        },
+        "learn_method_key": "level-up",
+        "level_learned_at": 7
+      }
+    ],
+    "forms": [
+      {
+        "pokemon_id": 1,
+        "species_id": 1,
+        "name": "bulbasaur",
+        "form_name": "default",
+        "is_default": true,
+        "is_battle_only": false,
+        "is_mega": false
+      }
+    ],
+    "type_chart": [
+      {
+        "attacking_type": "Fire",
+        "defending_type": "Grass",
+        "modifier_percent": 200
+      },
+      {
+        "attacking_type": "Fire",
+        "defending_type": "Water",
+        "modifier_percent": 50
+      }
+    ]
+  }
+}

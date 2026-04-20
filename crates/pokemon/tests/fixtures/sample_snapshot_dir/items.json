@@ -1,0 +1,32 @@
+[
+  {
+    "id": 2,
+    "name": "Berry",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "cost": 20,
+    "fling_power": 10,
+    "category": "berries",
+    "held_by_pokemon_ids": [
+      2
+    ]
+  },
+  {
+    "id": 1,
+    "name": "Potion",
+    "generation": "Gen1",
+    "version_group": {
+      "generation": "Gen1",
+      "key": "red-blue"
+    },
+    "cost": 300,
+    "fling_power": null,
+    "category": "medicine",
+    "held_by_pokemon_ids": [
+      1
+    ]
+  }
+]
