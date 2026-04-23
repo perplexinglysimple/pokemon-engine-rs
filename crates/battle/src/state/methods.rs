@@ -34,6 +34,7 @@ impl<M: BattleMechanics> BattleState<M> {
                 },
             ],
             pending_actions: Vec::new(),
+            pending_forced_switches: Vec::new(),
             turn: 0,
             terrain: None,
             weather: None,
@@ -53,8 +54,8 @@ impl<M: BattleMechanics> BattleState<M> {
         let setups = [left, right];
         validate_sides(&snapshot, &version_group, style, &setups)?;
         let sides = [
-            normalize_side_setup(setups[0].clone()),
-            normalize_side_setup(setups[1].clone()),
+            normalize_side_setup(&snapshot, setups[0].clone()),
+            normalize_side_setup(&snapshot, setups[1].clone()),
         ];
 
         Ok(Self {
@@ -67,6 +68,10 @@ impl<M: BattleMechanics> BattleState<M> {
             pending_actions: vec![
                 vec![None; style.active_slots()],
                 vec![None; style.active_slots()],
+            ],
+            pending_forced_switches: vec![
+                vec![false; style.active_slots()],
+                vec![false; style.active_slots()],
             ],
             sides,
             turn: 0,
@@ -171,7 +176,24 @@ impl<M: BattleMechanics> BattleState<M> {
                 if pokemon.current_hp == 0 {
                     return Err(BattleStateError::ActivePokemonFainted { side });
                 }
-                if !pokemon.move_ids.contains(&move_id) {
+                let move_index = pokemon
+                    .move_ids
+                    .iter()
+                    .position(|known_move_id| *known_move_id == move_id);
+                if move_index.is_none() && !is_struggle_move(&self.snapshot, move_id) {
+                    return Err(BattleStateError::MoveNotKnown {
+                        pokemon_id: pokemon.pokemon_id,
+                        move_id,
+                    });
+                }
+                if let Some(move_index) = move_index {
+                    if pokemon.move_pp.get(move_index).copied().unwrap_or(0) == 0 {
+                        return Err(BattleStateError::MoveOutOfPp {
+                            pokemon_id: pokemon.pokemon_id,
+                            move_id,
+                        });
+                    }
+                } else if self.has_usable_move_pp(side, active_slot)? {
                     return Err(BattleStateError::MoveNotKnown {
                         pokemon_id: pokemon.pokemon_id,
                         move_id,
@@ -233,6 +255,54 @@ impl<M: BattleMechanics> BattleState<M> {
             .all(|side_actions| side_actions.iter().all(Option::is_some))
     }
 
+    pub(super) fn forced_switch_slots(
+        &self,
+        side: Side,
+    ) -> Result<Vec<FieldSlot>, BattleStateError> {
+        self.validate_side_index(side)?;
+        let mut slots = Vec::new();
+        for active_index in 0..self.style.active_slots() {
+            let slot = FieldSlot::new(active_index);
+            if self.pending_forced_switches[side.index()][active_index] {
+                slots.push(slot);
+            }
+        }
+        Ok(slots)
+    }
+
+    pub(super) fn forced_switch_phase_active(&self) -> Result<bool, BattleStateError> {
+        Ok(!self.forced_switch_slots(Side::Left)?.is_empty()
+            || !self.forced_switch_slots(Side::Right)?.is_empty())
+    }
+
+    pub(super) fn waiting_for_opponent_forced_switch(
+        &self,
+        side: Side,
+    ) -> Result<bool, BattleStateError> {
+        let own = self.forced_switch_slots(side)?;
+        let opponent = self.forced_switch_slots(side.opponent())?;
+        Ok(own.is_empty() && !opponent.is_empty())
+    }
+
+    pub(super) fn forced_switch_actions_ready(&self) -> Result<bool, BattleStateError> {
+        for side in Side::ALL {
+            let required_slots = self.forced_switch_slots(side)?;
+            for active_index in 0..self.style.active_slots() {
+                let slot = FieldSlot::new(active_index);
+                let pending = &self.pending_actions[side.index()][active_index];
+                if required_slots.contains(&slot) {
+                    if !matches!(pending, Some(BattleAction::Switch { .. })) {
+                        return Ok(false);
+                    }
+                } else if pending.is_some() {
+                    return Ok(false);
+                }
+            }
+        }
+
+        Ok(true)
+    }
+
     pub fn validate_move_against_reference<E: ReferenceEngine>(
         &self,
         reference: &E,
@@ -261,7 +331,7 @@ impl<M: BattleMechanics> BattleState<M> {
         self.validate_active_slot(side, active_slot)?;
 
         let attacker = self.active_pokemon(side, active_slot)?;
-        if !attacker.move_ids.contains(&move_id) {
+        if !attacker.move_ids.contains(&move_id) && !is_struggle_move(&self.snapshot, move_id) {
             return Err(BattleStateError::MoveNotKnown {
                 pokemon_id: attacker.pokemon_id,
                 move_id,
@@ -343,6 +413,46 @@ impl<M: BattleMechanics> BattleState<M> {
     ) -> Result<&BattlePokemon, BattleStateError> {
         let team_slot = self.active_team_slot(side, active_slot)?;
         Ok(&self.sides[side.index()].team.pokemon[team_slot.index()])
+    }
+
+    pub(super) fn has_usable_move_pp(
+        &self,
+        side: Side,
+        active_slot: FieldSlot,
+    ) -> Result<bool, BattleStateError> {
+        let pokemon = self.active_pokemon(side, active_slot)?;
+        Ok(pokemon.move_pp.iter().copied().any(|pp| pp > 0))
+    }
+
+    pub(super) fn consume_move_pp(
+        &mut self,
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: rp_core::MoveId,
+    ) -> Result<(), BattleStateError> {
+        let team_slot = self.active_team_slot(side, active_slot)?;
+        let pokemon = &mut self.sides[side.index()].team.pokemon[team_slot.index()];
+        if let Some(move_index) = pokemon
+            .move_ids
+            .iter()
+            .position(|known_move_id| *known_move_id == move_id)
+        {
+            let move_count = pokemon.move_ids.len();
+            let pp_count = pokemon.move_pp.len();
+            let pp = pokemon.move_pp.get_mut(move_index).ok_or(BattleStateError::MovePpCountMismatch {
+                pokemon_id: pokemon.pokemon_id,
+                move_count,
+                pp_count,
+            })?;
+            if *pp == 0 {
+                return Err(BattleStateError::MoveOutOfPp {
+                    pokemon_id: pokemon.pokemon_id,
+                    move_id,
+                });
+            }
+            *pp -= 1;
+        }
+        Ok(())
     }
 
     pub(super) fn validate_switch_target(
@@ -607,6 +717,19 @@ impl<M: BattleMechanics> BattleState<M> {
 
         Ok(targets)
     }
+}
+
+pub(super) fn is_struggle_move(snapshot: &DexSnapshot, move_id: rp_core::MoveId) -> bool {
+    find_move(snapshot, move_id)
+        .is_some_and(|move_data| move_data.name.eq_ignore_ascii_case("struggle"))
+}
+
+pub(super) fn struggle_move_id(snapshot: &DexSnapshot) -> Option<rp_core::MoveId> {
+    snapshot
+        .moves
+        .iter()
+        .find(|move_data| move_data.name.eq_ignore_ascii_case("struggle"))
+        .map(|move_data| move_data.id)
 }
 
 pub(super) fn move_target_field_side(side: Side, move_data: &rp_pokemon::MoveData) -> Option<Side> {

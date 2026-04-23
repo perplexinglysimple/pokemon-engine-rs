@@ -119,6 +119,24 @@ pub enum BattleStateError {
         pokemon_id: PokemonId,
         move_id: MoveId,
     },
+    #[error("pokemon {pokemon_id:?} has no PP left for move {move_id:?}")]
+    MoveOutOfPp {
+        pokemon_id: PokemonId,
+        move_id: MoveId,
+    },
+    #[error("pokemon {pokemon_id:?} has {move_count} moves but {pp_count} PP entries")]
+    MovePpCountMismatch {
+        pokemon_id: PokemonId,
+        move_count: usize,
+        pp_count: usize,
+    },
+    #[error("pokemon {pokemon_id:?} has current PP {current_pp} above base PP {max_pp} for move {move_id:?}")]
+    InvalidCurrentPp {
+        pokemon_id: PokemonId,
+        move_id: MoveId,
+        current_pp: u8,
+        max_pp: u8,
+    },
     #[error("move {move_id:?} with target {target_key} cannot use target slot {target_slot:?} from active slot {active_slot:?}")]
     InvalidMoveTarget {
         move_id: MoveId,

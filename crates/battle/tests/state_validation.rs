@@ -7,6 +7,7 @@ use rp_battle::{
     VolatileCondition, Weather,
 };
 use rp_core::{AbilityId, Generation, ItemId, MechanicsFlavor, MoveId, PokemonId, VersionGroup};
+use rp_pokemon::{MoveData, Type};
 
 use rp_battle::mechanics::StubMechanics;
 
@@ -269,6 +270,234 @@ fn legal_actions_drop_moves_for_fainted_active_pokemon() {
             target: BroughtSlot::new(1),
         }]
     );
+}
+
+#[test]
+fn legal_actions_skip_moves_with_no_pp() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 10, max: 10 },
+        Accuracy::chance(100),
+    );
+    let battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_moves([MoveId::new(1), MoveId::new(3)])
+                    .with_current_pp([0, 1]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)])]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        battle.legal_actions(Side::Left).unwrap(),
+        vec![BattleAction::UseMove {
+            active_slot: FieldSlot::new(0),
+            move_id: MoveId::new(3),
+            target_slot: FieldSlot::new(0),
+        }]
+    );
+}
+
+#[test]
+fn legal_actions_use_struggle_when_all_moves_are_out_of_pp() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group.clone(),
+        DamageRange { min: 10, max: 10 },
+        Accuracy::chance(100),
+    );
+    let mut snapshot = support::load_battle_fixture();
+    snapshot.moves.push(MoveData {
+        id: MoveId::new(99),
+        name: String::from("Struggle"),
+        generation: Generation::Gen1,
+        version_group,
+        power: Some(50),
+        accuracy: None,
+        priority: 0,
+        target_key: String::from("selected-pokemon"),
+        short_effect: Some(String::from("Used only if all PP are gone.")),
+        move_type: Type::Normal,
+        is_physical: true,
+        pp: 1,
+        crit_rate: 0,
+        flags: Vec::new(),
+    });
+    let battle = BattleState::from_teams(
+        snapshot,
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_moves([MoveId::new(1), MoveId::new(3)])
+                    .with_current_pp([0, 0]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)])]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        battle.legal_actions(Side::Left).unwrap(),
+        vec![BattleAction::UseMove {
+            active_slot: FieldSlot::new(0),
+            move_id: MoveId::new(99),
+            target_slot: FieldSlot::new(0),
+        }]
+    );
+}
+
+#[test]
+fn queue_action_rejects_moves_with_no_pp() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 10, max: 10 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_moves([MoveId::new(1)])
+                    .with_current_pp([0]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)])]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    let error = battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        BattleStateError::MoveOutOfPp {
+            pokemon_id: PokemonId::new(1),
+            move_id: MoveId::new(1),
+        }
+    );
+}
+
+#[test]
+fn exhausted_pokemon_can_resolve_struggle_turns() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group.clone(),
+        DamageRange { min: 10, max: 10 },
+        Accuracy::chance(100),
+    );
+    let mut snapshot = support::load_battle_fixture();
+    snapshot.moves.push(MoveData {
+        id: MoveId::new(99),
+        name: String::from("Struggle"),
+        generation: Generation::Gen1,
+        version_group,
+        power: Some(50),
+        accuracy: None,
+        priority: 0,
+        target_key: String::from("selected-pokemon"),
+        short_effect: Some(String::from("Used only if all PP are gone.")),
+        move_type: Type::Normal,
+        is_physical: true,
+        pp: 1,
+        crit_rate: 0,
+        flags: Vec::new(),
+    });
+    let mut battle = BattleState::from_teams(
+        snapshot,
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_moves([MoveId::new(1)])
+                    .with_current_pp([0]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)])]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(99),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let resolved = battle.resolve_turn().unwrap();
+
+    assert!(resolved.events.contains(&BattleTurnEvent::MoveUsed {
+        side: Side::Left,
+        active_slot: FieldSlot::new(0),
+        move_id: MoveId::new(99),
+        target_side: Side::Right,
+        target_slot: FieldSlot::new(0),
+        outcome: MoveOutcome {
+            damage: DamageRange { min: 10, max: 10 },
+            accuracy: Accuracy::chance(100),
+        },
+        target_hp_before: 95,
+        target_hp_after: 85,
+    }));
 }
 
 #[test]
@@ -4290,9 +4519,10 @@ fn doubles_single_target_moves_retarget_to_remaining_opponent_when_original_targ
                     .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
                     .with_evs(StatLine::new(0, 0, 0, 0, 0, 252))
                     .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 90)),
-                BattlePokemon::new(PokemonId::new(3), 90)
+                BattlePokemon::new(PokemonId::new(3), 200)
                     .with_level(50)
                     .with_moves([MoveId::new(4)])
+                    .with_current_hp(200)
                     .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
                     .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
                     .with_base_stats(StatLine::new(79, 83, 100, 85, 105, 60)),
@@ -4361,7 +4591,7 @@ fn doubles_single_target_moves_retarget_to_remaining_opponent_when_original_targ
             BattleAction::UseMove {
                 active_slot: FieldSlot::new(1),
                 move_id: MoveId::new(2),
-                target_slot: FieldSlot::new(0),
+                target_slot: FieldSlot::new(1),
             },
         )
         .unwrap();
@@ -4385,6 +4615,702 @@ fn doubles_single_target_moves_retarget_to_remaining_opponent_when_original_targ
         target_hp_before: 95,
         target_hp_after: 0,
     }));
+}
+
+#[test]
+fn forced_switch_after_ko_only_offers_replacement_actions_to_fainted_side() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let resolved = battle.resolve_turn().unwrap();
+
+    assert!(resolved.events.contains(&BattleTurnEvent::Fainted {
+        side: Side::Right,
+        team_slot: TeamSlot::new(0),
+    }));
+    assert_eq!(
+        battle.legal_actions(Side::Right).unwrap(),
+        vec![BattleAction::Switch {
+            active_slot: FieldSlot::new(0),
+            target: BroughtSlot::new(1),
+        }]
+    );
+    assert!(battle.legal_actions(Side::Left).unwrap().is_empty());
+}
+
+#[test]
+fn resolve_turn_allows_replacement_only_phase_after_ko_without_advancing_turn() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let first_turn = battle.resolve_turn().unwrap();
+    assert_eq!(first_turn.turn, 1);
+
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(0),
+                target: BroughtSlot::new(1),
+            },
+        )
+        .unwrap();
+
+    let replacement = battle.resolve_turn().unwrap();
+
+    assert_eq!(
+        replacement.events,
+        vec![BattleTurnEvent::Switched {
+            side: Side::Right,
+            active_slot: FieldSlot::new(0),
+            from_brought_slot: BroughtSlot::new(0),
+            to_brought_slot: BroughtSlot::new(1),
+            from_team_slot: TeamSlot::new(0),
+            to_team_slot: TeamSlot::new(1),
+        }]
+    );
+    assert_eq!(replacement.turn, 1);
+    assert_eq!(battle.turn, 1);
+    assert_eq!(
+        battle.active_brought_slots(Side::Right).unwrap(),
+        [BroughtSlot::new(1)]
+    );
+}
+
+#[test]
+fn doubles_forced_switch_after_ko_only_offers_replacement_actions_for_fainted_slot() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Doubles,
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_level(50)
+                    .with_moves([MoveId::new(1)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 252))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 90)),
+                BattlePokemon::new(PokemonId::new(3), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(79, 83, 100, 85, 105, 60)),
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+
+    let resolved = battle.resolve_turn().unwrap();
+
+    assert!(resolved.events.contains(&BattleTurnEvent::Fainted {
+        side: Side::Right,
+        team_slot: TeamSlot::new(0),
+    }));
+    assert_eq!(
+        battle.legal_actions(Side::Right).unwrap(),
+        vec![
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(0),
+                target: BroughtSlot::new(2),
+            },
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(0),
+                target: BroughtSlot::new(3),
+            },
+        ]
+    );
+    assert!(battle.legal_actions(Side::Left).unwrap().is_empty());
+}
+
+#[test]
+fn doubles_replacement_phase_after_ko_does_not_advance_turn() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Doubles,
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_level(50)
+                    .with_moves([MoveId::new(1)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 252))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 90)),
+                BattlePokemon::new(PokemonId::new(3), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(79, 83, 100, 85, 105, 60)),
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+
+    let first_turn = battle.resolve_turn().unwrap();
+    assert_eq!(first_turn.turn, 1);
+
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(0),
+                target: BroughtSlot::new(2),
+            },
+        )
+        .unwrap();
+
+    let replacement = battle.resolve_turn().unwrap();
+
+    assert_eq!(
+        replacement.events,
+        vec![BattleTurnEvent::Switched {
+            side: Side::Right,
+            active_slot: FieldSlot::new(0),
+            from_brought_slot: BroughtSlot::new(0),
+            to_brought_slot: BroughtSlot::new(2),
+            from_team_slot: TeamSlot::new(0),
+            to_team_slot: TeamSlot::new(2),
+        }]
+    );
+    assert_eq!(replacement.turn, 1);
+    assert_eq!(battle.turn, 1);
+    assert_eq!(
+        battle.active_brought_slots(Side::Right).unwrap(),
+        [BroughtSlot::new(2), BroughtSlot::new(1)]
+    );
+}
+
+#[test]
+fn doubles_double_ko_only_offers_non_conflicting_replacement_sets() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Doubles,
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_level(50)
+                    .with_moves([MoveId::new(1)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 252))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 90)),
+                BattlePokemon::new(PokemonId::new(3), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(79, 83, 100, 85, 105, 60)),
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+
+    let resolved = battle.resolve_turn().unwrap();
+
+    assert!(resolved.events.contains(&BattleTurnEvent::Fainted {
+        side: Side::Right,
+        team_slot: TeamSlot::new(0),
+    }));
+    assert!(resolved.events.contains(&BattleTurnEvent::Fainted {
+        side: Side::Right,
+        team_slot: TeamSlot::new(1),
+    }));
+
+    let action_sets = battle.legal_action_sets(Side::Right).unwrap();
+
+    assert_eq!(action_sets.len(), 2);
+    assert!(action_sets.contains(&vec![
+        BattleAction::Switch {
+            active_slot: FieldSlot::new(0),
+            target: BroughtSlot::new(2),
+        },
+        BattleAction::Switch {
+            active_slot: FieldSlot::new(1),
+            target: BroughtSlot::new(3),
+        },
+    ]));
+    assert!(action_sets.contains(&vec![
+        BattleAction::Switch {
+            active_slot: FieldSlot::new(0),
+            target: BroughtSlot::new(3),
+        },
+        BattleAction::Switch {
+            active_slot: FieldSlot::new(1),
+            target: BroughtSlot::new(2),
+        },
+    ]));
+    assert!(battle.legal_actions(Side::Left).unwrap().is_empty());
+}
+
+#[test]
+fn doubles_double_ko_replacement_phase_switches_both_slots_without_advancing_turn() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 100, max: 100 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Doubles,
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(1), 100)
+                    .with_level(50)
+                    .with_moves([MoveId::new(1)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 252))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 90)),
+                BattlePokemon::new(PokemonId::new(3), 200)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_current_hp(200)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(79, 83, 100, 85, 105, 60)),
+                BattlePokemon::new(PokemonId::new(1), 100).with_moves([MoveId::new(1)]),
+                BattlePokemon::new(PokemonId::new(3), 90).with_moves([MoveId::new(4)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+        BattleSideSetup::doubles(
+            BattleTeam::new(vec![
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95)
+                    .with_level(50)
+                    .with_moves([MoveId::new(2)])
+                    .with_current_hp(95)
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 0, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(39, 52, 43, 60, 50, 30)),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+                BattlePokemon::new(PokemonId::new(2), 95).with_moves([MoveId::new(2)]),
+            ]),
+            [TeamSlot::new(0), TeamSlot::new(1)],
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(1),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(1),
+            },
+        )
+        .unwrap();
+
+    let first_turn = battle.resolve_turn().unwrap();
+    assert_eq!(first_turn.turn, 1);
+
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(0),
+                target: BroughtSlot::new(2),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::Switch {
+                active_slot: FieldSlot::new(1),
+                target: BroughtSlot::new(3),
+            },
+        )
+        .unwrap();
+
+    let replacement = battle.resolve_turn().unwrap();
+
+    assert_eq!(
+        replacement.events,
+        vec![
+            BattleTurnEvent::Switched {
+                side: Side::Right,
+                active_slot: FieldSlot::new(0),
+                from_brought_slot: BroughtSlot::new(0),
+                to_brought_slot: BroughtSlot::new(2),
+                from_team_slot: TeamSlot::new(0),
+                to_team_slot: TeamSlot::new(2),
+            },
+            BattleTurnEvent::Switched {
+                side: Side::Right,
+                active_slot: FieldSlot::new(1),
+                from_brought_slot: BroughtSlot::new(1),
+                to_brought_slot: BroughtSlot::new(3),
+                from_team_slot: TeamSlot::new(1),
+                to_team_slot: TeamSlot::new(3),
+            },
+        ]
+    );
+    assert_eq!(replacement.turn, 1);
+    assert_eq!(battle.turn, 1);
+    assert_eq!(
+        battle.active_brought_slots(Side::Right).unwrap(),
+        [BroughtSlot::new(2), BroughtSlot::new(3)]
+    );
 }
 
 #[test]
@@ -5354,6 +6280,160 @@ fn stub_mechanics_reports_accuracy_and_damage_from_battle_state() {
         MoveOutcome {
             damage: DamageRange { min: 52, max: 62 },
             accuracy: Accuracy::chance(66),
+        }
+    );
+}
+
+#[test]
+fn damage_rolls_change_live_damage_under_stub_mechanics() {
+    let battle = || {
+        BattleState::from_teams(
+            support::load_battle_gen4_fixture(),
+            StubMechanics::new(
+                Generation::Gen4,
+                MechanicsFlavor::CartridgeAccurate,
+                VersionGroup::new(Generation::Gen4, "diamond-pearl"),
+            ),
+            BattleStyle::Singles,
+            BattleSideSetup::singles(
+                BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 120)
+                    .with_level(50)
+                    .with_moves([MoveId::new(3)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 252, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 45))]),
+                TeamSlot::new(0),
+            ),
+            BattleSideSetup::singles(
+                BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(3), 151)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(252, 0, 252, 0, 0, 0))
+                    .with_base_stats(StatLine::new(44, 48, 65, 50, 64, 43))]),
+                TeamSlot::new(0),
+            ),
+        )
+        .unwrap()
+    };
+
+    let mut low_roll_battle = battle();
+    low_roll_battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(3),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    low_roll_battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    let _low_roll = low_roll_battle
+        .resolve_turn_with_damage_rolls_per_slot([[85, 100], [100, 100]])
+        .unwrap();
+
+    let mut high_roll_battle = battle();
+    high_roll_battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(3),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    high_roll_battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    let _high_roll = high_roll_battle
+        .resolve_turn_with_damage_rolls_per_slot([[100, 100], [100, 100]])
+        .unwrap();
+
+    assert_eq!(low_roll_battle.on_field(Side::Right).unwrap()[0].current_hp, 139);
+    assert_eq!(high_roll_battle.on_field(Side::Right).unwrap()[0].current_hp, 136);
+}
+
+#[test]
+fn rejects_out_of_range_damage_rolls() {
+    let version_group = VersionGroup::new(Generation::Gen4, "diamond-pearl");
+    let mechanics = StubMechanics::new(
+        Generation::Gen4,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_gen4_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 120)
+                .with_level(50)
+                .with_moves([MoveId::new(3)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(0, 252, 0, 0, 0, 0))
+                .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 45))]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(3), 151)
+                .with_level(50)
+                .with_moves([MoveId::new(4)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(252, 0, 252, 0, 0, 0))
+                .with_base_stats(StatLine::new(44, 48, 65, 50, 64, 43))]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(3),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let error = battle
+        .resolve_turn_with_damage_rolls_per_slot([[84, 100], [100, 100]])
+        .unwrap_err();
+
+    assert_eq!(
+        error,
+        BattleStateError::InvalidAccuracyRoll {
+            side: Side::Left,
+            roll: 84,
         }
     );
 }

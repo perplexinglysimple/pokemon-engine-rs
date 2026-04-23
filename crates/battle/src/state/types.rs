@@ -101,6 +101,7 @@ pub struct BattlePokemon {
     pub ability_id: Option<AbilityId>,
     pub item_id: Option<ItemId>,
     pub move_ids: Vec<MoveId>,
+    pub move_pp: Vec<u8>,
     pub ivs: StatLine,
     pub evs: StatLine,
     pub base_stats: StatLine,
@@ -120,6 +121,7 @@ impl BattlePokemon {
             ability_id: None,
             item_id: None,
             move_ids: Vec::new(),
+            move_pp: Vec::new(),
             ivs: StatLine::zero(),
             evs: StatLine::zero(),
             base_stats: StatLine::zero(),
@@ -158,6 +160,11 @@ impl BattlePokemon {
 
     pub fn with_moves(mut self, move_ids: impl IntoIterator<Item = MoveId>) -> Self {
         self.move_ids = move_ids.into_iter().collect();
+        self
+    }
+
+    pub fn with_current_pp(mut self, move_pp: impl IntoIterator<Item = u8>) -> Self {
+        self.move_pp = move_pp.into_iter().collect();
         self
     }
 
@@ -474,6 +481,7 @@ pub struct BattleState<M> {
     pub snapshot: DexSnapshot,
     pub sides: [BattleSide; 2],
     pub pending_actions: Vec<Vec<Option<BattleAction>>>,
+    pub pending_forced_switches: Vec<Vec<bool>>,
     pub turn: u16,
     pub terrain: Option<Terrain>,
     pub weather: Option<Weather>,

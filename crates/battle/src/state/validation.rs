@@ -6,6 +6,8 @@ use super::{
     StatStages,
 };
 
+const DEFAULT_UNSPECIFIED_MOVE_PP: u8 = 40;
+
 pub(super) fn validate_sides(
     snapshot: &DexSnapshot,
     version_group: &VersionGroup,
@@ -126,6 +128,14 @@ fn validate_battle_pokemon(
             move_count: battle_pokemon.move_ids.len(),
         });
     }
+    if !battle_pokemon.move_pp.is_empty() && battle_pokemon.move_pp.len() != battle_pokemon.move_ids.len()
+    {
+        return Err(BattleStateError::MovePpCountMismatch {
+            pokemon_id: battle_pokemon.pokemon_id,
+            move_count: battle_pokemon.move_ids.len(),
+            pp_count: battle_pokemon.move_pp.len(),
+        });
+    }
 
     if let Some(ability_id) = battle_pokemon.ability_id {
         if !snapshot
@@ -158,10 +168,21 @@ fn validate_battle_pokemon(
         }
     }
 
-    for move_id in &battle_pokemon.move_ids {
+    for (index, move_id) in battle_pokemon.move_ids.iter().enumerate() {
         let move_data = find_move(snapshot, *move_id)
             .ok_or(BattleStateError::MissingMove { move_id: *move_id })?;
         validate_move(version_group, pokemon, move_data, *move_id, snapshot)?;
+        if let Some(&current_pp) = battle_pokemon.move_pp.get(index) {
+            let max_pp = move_pp_cap(move_data);
+            if current_pp > max_pp {
+                return Err(BattleStateError::InvalidCurrentPp {
+                    pokemon_id: battle_pokemon.pokemon_id,
+                    move_id: *move_id,
+                    current_pp,
+                    max_pp,
+                });
+            }
+        }
     }
 
     Ok(())
@@ -213,7 +234,20 @@ pub(super) fn find_move(snapshot: &DexSnapshot, move_id: MoveId) -> Option<&Move
         .find(|move_data| move_data.id == move_id)
 }
 
-pub(super) fn normalize_side_setup(setup: BattleSideSetup) -> super::BattleSide {
+pub(super) fn normalize_side_setup(snapshot: &DexSnapshot, mut setup: BattleSideSetup) -> super::BattleSide {
+    for pokemon in &mut setup.team.pokemon {
+        if pokemon.move_pp.is_empty() {
+            pokemon.move_pp = pokemon
+                .move_ids
+                .iter()
+                .map(|move_id| {
+                    find_move(snapshot, *move_id)
+                        .map(move_pp_cap)
+                        .unwrap_or(0)
+                })
+                .collect();
+        }
+    }
     let on_field = setup
         .on_field
         .iter()
@@ -299,4 +333,12 @@ fn stage_values(stages: StatStages) -> [i8; 7] {
         stages.accuracy,
         stages.evasion,
     ]
+}
+
+fn move_pp_cap(move_data: &MoveData) -> u8 {
+    if move_data.pp == 0 {
+        DEFAULT_UNSPECIFIED_MOVE_PP
+    } else {
+        move_data.pp
+    }
 }

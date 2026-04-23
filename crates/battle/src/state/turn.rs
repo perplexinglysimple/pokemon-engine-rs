@@ -1,4 +1,5 @@
 use rp_pokemon::calculate_non_hp_stat;
+use rp_core::Generation;
 
 use super::methods::{move_target_field_side, move_targets_entire_field};
 use super::{
@@ -10,7 +11,11 @@ use crate::mechanics::{BattleMechanics, MoveContext};
 
 impl<M: BattleMechanics> BattleState<M> {
     pub fn resolve_turn(&mut self) -> Result<ResolvedTurn, BattleStateError> {
-        self.resolve_turn_with_rolls_per_slot([[1, 1], [1, 1]], [[100, 100], [100, 100]])
+        self.resolve_turn_with_rolls_per_slot(
+            [[1, 1], [1, 1]],
+            [[100, 100], [100, 100]],
+            default_damage_rolls(self.generation),
+        )
     }
 
     pub fn resolve_turn_with_accuracy_rolls(
@@ -23,6 +28,7 @@ impl<M: BattleMechanics> BattleState<M> {
                 [accuracy_rolls[Side::Right.index()]; 2],
             ],
             [[100, 100], [100, 100]],
+            default_damage_rolls(self.generation),
         )
     }
 
@@ -30,32 +36,55 @@ impl<M: BattleMechanics> BattleState<M> {
         &mut self,
         status_rolls: [[u8; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
-        self.resolve_turn_with_rolls_per_slot([[1, 1], [1, 1]], status_rolls)
+        self.resolve_turn_with_rolls_per_slot(
+            [[1, 1], [1, 1]],
+            status_rolls,
+            default_damage_rolls(self.generation),
+        )
     }
 
     pub fn resolve_turn_with_accuracy_rolls_per_slot(
         &mut self,
         accuracy_rolls: [[u8; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
-        self.resolve_turn_with_rolls_per_slot(accuracy_rolls, [[100, 100], [100, 100]])
+        self.resolve_turn_with_rolls_per_slot(
+            accuracy_rolls,
+            [[100, 100], [100, 100]],
+            default_damage_rolls(self.generation),
+        )
+    }
+
+    pub fn resolve_turn_with_damage_rolls_per_slot(
+        &mut self,
+        damage_rolls: [[u16; 2]; 2],
+    ) -> Result<ResolvedTurn, BattleStateError> {
+        self.resolve_turn_with_rolls_per_slot([[1, 1], [1, 1]], [[100, 100], [100, 100]], damage_rolls)
     }
 
     fn resolve_turn_with_rolls_per_slot(
         &mut self,
         accuracy_rolls: [[u8; 2]; 2],
         status_rolls: [[u8; 2]; 2],
+        damage_rolls: [[u16; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
         validate_accuracy_rolls_per_slot(accuracy_rolls)?;
         validate_status_rolls_per_slot(status_rolls)?;
-        self.resolve_turn_with_validated_rolls(accuracy_rolls, status_rolls)
+        validate_damage_rolls_per_slot(self.generation, damage_rolls)?;
+        self.resolve_turn_with_validated_rolls(accuracy_rolls, status_rolls, damage_rolls)
     }
 
     fn resolve_turn_with_validated_rolls(
         &mut self,
         accuracy_rolls: [[u8; 2]; 2],
         status_rolls: [[u8; 2]; 2],
+        damage_rolls: [[u16; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
-        if !self.actions_ready() {
+        let forced_switch_phase = self.forced_switch_phase_active()?;
+        if forced_switch_phase {
+            if !self.forced_switch_actions_ready()? {
+                return Err(BattleStateError::ActionsNotReady);
+            }
+        } else if !self.actions_ready() {
             return Err(BattleStateError::ActionsNotReady);
         }
 
@@ -75,6 +104,7 @@ impl<M: BattleMechanics> BattleState<M> {
                         self.sides[side.index()].brought[from_brought_slot.index()];
                     let to_team_slot = self.sides[side.index()].brought[target.index()];
                     self.sides[side.index()].on_field[active_slot.index()] = target;
+                    self.pending_forced_switches[side.index()][active_slot.index()] = false;
                     events.push(BattleTurnEvent::Switched {
                         side,
                         active_slot,
@@ -85,6 +115,14 @@ impl<M: BattleMechanics> BattleState<M> {
                     });
                 }
             }
+        }
+
+        if forced_switch_phase {
+            self.clear_pending_actions();
+            return Ok(ResolvedTurn {
+                turn: self.turn,
+                events,
+            });
         }
 
         let move_order = self.move_order();
@@ -104,6 +142,8 @@ impl<M: BattleMechanics> BattleState<M> {
             {
                 continue;
             }
+
+            self.consume_move_pp(side, active_slot, move_id)?;
 
             let move_data = find_move(&self.snapshot, move_id)
                 .ok_or(BattleStateError::MissingMove { move_id })?;
@@ -371,11 +411,14 @@ impl<M: BattleMechanics> BattleState<M> {
                     self.sides[target.side.index()].on_field[target.slot.index()];
                 let target_team_slot =
                     self.sides[target.side.index()].brought[target_brought_slot.index()];
+                let applied_damage = self.mechanics.damage_for_roll(
+                    self.move_context(side, active_slot, move_id, target.side, target.slot)?,
+                    damage_rolls[side.index()][active_slot.index()],
+                );
                 let target_pokemon =
                     &mut self.sides[target.side.index()].team.pokemon[target_team_slot.index()];
                 let target_hp_before = target_pokemon.current_hp;
-                target_pokemon.current_hp =
-                    target_pokemon.current_hp.saturating_sub(outcome.damage.max);
+                target_pokemon.current_hp = target_pokemon.current_hp.saturating_sub(applied_damage);
                 let target_hp_after = target_pokemon.current_hp;
 
                 events.push(BattleTurnEvent::MoveUsed {
@@ -390,6 +433,7 @@ impl<M: BattleMechanics> BattleState<M> {
                 });
 
                 if target_hp_after == 0 {
+                    self.pending_forced_switches[target.side.index()][target.slot.index()] = true;
                     events.push(BattleTurnEvent::Fainted {
                         side: target.side,
                         team_slot: target_team_slot,
@@ -504,6 +548,7 @@ impl<M: BattleMechanics> BattleState<M> {
                     hp_after,
                 });
                 if hp_after == 0 {
+                    self.pending_forced_switches[side.index()][active_slot.index()] = true;
                     events.push(BattleTurnEvent::Fainted { side, team_slot });
                 }
             }
@@ -549,6 +594,7 @@ impl<M: BattleMechanics> BattleState<M> {
                     hp_after,
                 });
                 if hp_after == 0 {
+                    self.pending_forced_switches[side.index()][active_slot.index()] = true;
                     events.push(BattleTurnEvent::Fainted { side, team_slot });
                 }
             }
@@ -725,6 +771,50 @@ fn validate_status_rolls_per_slot(status_rolls: [[u8; 2]; 2]) -> Result<(), Batt
     }
 
     Ok(())
+}
+
+fn validate_damage_rolls_per_slot(
+    generation: Generation,
+    damage_rolls: [[u16; 2]; 2],
+) -> Result<(), BattleStateError> {
+    let range = match generation {
+        Generation::Gen1 | Generation::Gen2 => 217..=255,
+        Generation::Gen3
+        | Generation::Gen4
+        | Generation::Gen5
+        | Generation::Gen6
+        | Generation::Gen7
+        | Generation::Gen8
+        | Generation::Gen9 => 85..=100,
+    };
+
+    for side in Side::ALL {
+        for active_index in 0..2 {
+            let roll = damage_rolls[side.index()][active_index];
+            if !range.contains(&roll) {
+                return Err(BattleStateError::InvalidAccuracyRoll {
+                    side,
+                    roll: roll as u8,
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn default_damage_rolls(generation: Generation) -> [[u16; 2]; 2] {
+    let roll = match generation {
+        Generation::Gen1 | Generation::Gen2 => 255,
+        Generation::Gen3
+        | Generation::Gen4
+        | Generation::Gen5
+        | Generation::Gen6
+        | Generation::Gen7
+        | Generation::Gen8
+        | Generation::Gen9 => 100,
+    };
+    [[roll, roll], [roll, roll]]
 }
 
 fn advance_status_after_residual(status_condition: &StatusCondition) -> Option<StatusCondition> {
