@@ -10,7 +10,10 @@
     "power": 35,
     "accuracy": 95,
     "move_type": "Normal",
-    "is_physical": true
+    "is_physical": true,
+    "pp": 35,
+    "crit_rate": 0,
+    "flags": ["contact", "protect"]
   },
   {
     "id": 1,
@@ -23,6 +26,9 @@
     "power": 40,
     "accuracy": 100,
     "move_type": "Normal",
-    "is_physical": true
+    "is_physical": true,
+    "pp": 35,
+    "crit_rate": 0,
+    "flags": ["contact", "protect"]
   }
 ]

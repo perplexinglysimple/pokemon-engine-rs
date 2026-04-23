@@ -1,6 +1,6 @@
 use rp_core::{Generation, MechanicsFlavor, MoveId, PokemonId, VersionGroup};
 
-use crate::{FieldSlot, MoveOutcome, Side, TeamSlot, Terrain};
+use crate::{FieldSlot, MoveOutcome, Side, TeamSlot, Terrain, Weather};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReferenceCase {
@@ -16,7 +16,9 @@ pub struct ReferenceCase {
     pub defender_team_slot: TeamSlot,
     pub defender_pokemon_id: PokemonId,
     pub move_id: MoveId,
+    pub is_critical_hit: bool,
     pub terrain: Option<Terrain>,
+    pub weather: Option<Weather>,
     pub expected: MoveOutcome,
 }
 

@@ -10,7 +10,7 @@ const result = calculate(
   gen,
   makePokemon(gen, input.attacker),
   makePokemon(gen, input.defender),
-  new Move(gen, input.move_data.name),
+  new Move(gen, input.move_data.name, makeMoveOptions(input.move_data)),
   input.field ? new Field(input.field) : undefined,
 );
 
@@ -21,7 +21,6 @@ process.stdout.write(JSON.stringify({
   min: Math.min(...values),
   max: Math.max(...values),
   rolls: values,
-  desc: result.desc(),
 }));
 
 function makePokemon(gen, spec) {
@@ -38,11 +37,22 @@ function makePokemon(gen, spec) {
   if (spec.ability) {
     options.ability = spec.ability;
   }
+  if (spec.current_hp) {
+    options.curHP = spec.current_hp;
+  }
   if (spec.status) {
     options.status = spec.status;
   }
 
   return new Pokemon(gen, spec.name, options);
+}
+
+function makeMoveOptions(spec = {}) {
+  const options = {};
+  if (spec.is_crit) {
+    options.isCrit = true;
+  }
+  return options;
 }
 
 function mapStats(stats = {}) {

@@ -5,12 +5,12 @@ pub mod loader;
 pub mod snapshot;
 
 pub use calc::{
-    calculate_hp_stat, calculate_non_hp_stat, combined_type_modifier_percent,
-    same_type_attack_bonus_percent, type_modifier_percent,
+    apply_nature_modifier, calculate_hp_stat, calculate_non_hp_stat,
+    combined_type_modifier_percent, same_type_attack_bonus_percent, type_modifier_percent,
 };
 pub use dex::{
-    AbilityData, FormBattleMechanic, ItemData, LearnsetEntry, MoveData, PokemonData,
-    PokemonFormData, Type, TypeMatchup,
+    AbilityData, BaseStats, FormBattleMechanic, ItemData, LearnsetEntry, MoveData, Nature,
+    PokemonData, PokemonFormData, StatKind, Type, TypeMatchup,
 };
 pub use importer::{
     import_pokeapi_generation_snapshot, import_pokeapi_generation_snapshot_to_dir,

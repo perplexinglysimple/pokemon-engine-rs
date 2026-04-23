@@ -31,7 +31,15 @@
         ],
         "item_ids": [
           1
-        ]
+        ],
+        "base_stats": {
+          "hp": 45,
+          "attack": 49,
+          "defense": 49,
+          "special_attack": 65,
+          "special_defense": 65,
+          "speed": 45
+        }
       }
     ],
     "moves": [
@@ -46,7 +54,10 @@
         "power": 40,
         "accuracy": 100,
         "move_type": "Normal",
-        "is_physical": true
+        "is_physical": true,
+        "pp": 35,
+        "crit_rate": 0,
+        "flags": ["contact", "protect"]
       }
     ],
     "abilities": [

@@ -1,10 +1,9 @@
-use rp_pokemon::{calculate_non_hp_stat, DexSnapshot};
+use rp_pokemon::DexSnapshot;
 
 use super::{
     validation::{find_move, find_pokemon, normalize_side_setup, validate_sides},
     BattleAction, BattlePokemon, BattleSide, BattleSideSetup, BattleState, BattleStateError,
-    BattleStyle, BattleTeam, BattleTurnEvent, BroughtSlot, FieldSlot, ResolvedTurn, Side, TeamSlot,
-    Terrain,
+    BattleStyle, BattleTeam, BroughtSlot, FieldSlot, Side, TeamSlot, Terrain, Weather,
 };
 use crate::mechanics::{BattleMechanics, MoveContext, MoveContextPokemon};
 use crate::reference::{ReferenceCase, ReferenceEngine, ReferenceMoveValidation};
@@ -37,6 +36,7 @@ impl<M: BattleMechanics> BattleState<M> {
             pending_actions: Vec::new(),
             turn: 0,
             terrain: None,
+            weather: None,
         }
     }
 
@@ -71,11 +71,17 @@ impl<M: BattleMechanics> BattleState<M> {
             sides,
             turn: 0,
             terrain: None,
+            weather: None,
         })
     }
 
     pub fn with_terrain(mut self, terrain: Terrain) -> Self {
         self.terrain = Some(terrain);
+        self
+    }
+
+    pub fn with_weather(mut self, weather: Weather) -> Self {
+        self.weather = Some(weather);
         self
     }
 
@@ -159,6 +165,7 @@ impl<M: BattleMechanics> BattleState<M> {
             BattleAction::UseMove {
                 active_slot,
                 move_id,
+                target_slot,
             } => {
                 let pokemon = self.active_pokemon(side, active_slot)?;
                 if pokemon.current_hp == 0 {
@@ -170,8 +177,42 @@ impl<M: BattleMechanics> BattleState<M> {
                         move_id,
                     });
                 }
+                let move_data = find_move(&self.snapshot, move_id)
+                    .ok_or(BattleStateError::MissingMove { move_id })?;
+                self.validate_move_target(side, active_slot, target_slot, move_data)?;
+                if move_target_field_side(side, move_data).is_none()
+                    && !move_targets_entire_field(move_data)
+                {
+                    let targets =
+                        self.resolved_move_targets(side, active_slot, target_slot, move_data)?;
+                    if targets.is_empty() {
+                        return Err(BattleStateError::TargetPokemonFainted {
+                            side: move_target_primary_side(side, move_data),
+                            target_slot,
+                        });
+                    }
+                }
             }
-            BattleAction::Switch { target, .. } => self.validate_switch_target(side, target)?,
+            BattleAction::Switch {
+                active_slot,
+                target,
+            } => {
+                self.validate_switch_target(side, target)?;
+                if self.pending_actions[side.index()].iter().enumerate().any(
+                    |(slot_index, pending)| {
+                        slot_index != active_slot.index()
+                            && matches!(
+                                pending,
+                                Some(BattleAction::Switch {
+                                    target: pending_target,
+                                    ..
+                                }) if *pending_target == target
+                            )
+                    },
+                ) {
+                    return Err(BattleStateError::SwitchTargetAlreadyQueued { side, target });
+                }
+            }
         }
 
         self.pending_actions[side.index()][active_slot.index()] = Some(action);
@@ -192,107 +233,29 @@ impl<M: BattleMechanics> BattleState<M> {
             .all(|side_actions| side_actions.iter().all(Option::is_some))
     }
 
-    pub fn resolve_turn(&mut self) -> Result<ResolvedTurn, BattleStateError> {
-        if self.style != BattleStyle::Singles {
-            return Err(BattleStateError::UnsupportedStyleForResolution);
-        }
-        if !self.actions_ready() {
-            return Err(BattleStateError::ActionsNotReady);
-        }
-
-        let mut events = Vec::new();
-
-        for side in Side::ALL {
-            if let Some(BattleAction::Switch {
-                active_slot,
-                target,
-            }) = self.pending_actions[side.index()][FieldSlot::new(0).index()].clone()
-            {
-                let from_brought_slot = self.sides[side.index()].on_field[active_slot.index()];
-                let from_team_slot = self.sides[side.index()].brought[from_brought_slot.index()];
-                let to_team_slot = self.sides[side.index()].brought[target.index()];
-                self.sides[side.index()].on_field[active_slot.index()] = target;
-                events.push(BattleTurnEvent::Switched {
-                    side,
-                    active_slot,
-                    from_brought_slot,
-                    to_brought_slot: target,
-                    from_team_slot,
-                    to_team_slot,
-                });
-            }
-        }
-
-        let move_order = self.move_order();
-
-        for side in move_order {
-            let Some(BattleAction::UseMove {
-                active_slot,
-                move_id,
-            }) = self.pending_actions[side.index()][FieldSlot::new(0).index()].clone()
-            else {
-                continue;
-            };
-
-            if self.active_pokemon(side, active_slot)?.current_hp == 0 {
-                continue;
-            }
-
-            let target_side = side.opponent();
-            if self
-                .active_pokemon(target_side, FieldSlot::new(0))?
-                .current_hp
-                == 0
-            {
-                continue;
-            }
-
-            let context = self.move_context(side, active_slot, move_id)?;
-            let outcome = self.mechanics.move_outcome(context);
-
-            let target_brought_slot =
-                self.sides[target_side.index()].on_field[FieldSlot::new(0).index()];
-            let target_team_slot =
-                self.sides[target_side.index()].brought[target_brought_slot.index()];
-            let target =
-                &mut self.sides[target_side.index()].team.pokemon[target_team_slot.index()];
-            let target_hp_before = target.current_hp;
-            target.current_hp = target.current_hp.saturating_sub(outcome.damage.max);
-            let target_hp_after = target.current_hp;
-
-            events.push(BattleTurnEvent::MoveUsed {
-                side,
-                active_slot,
-                move_id,
-                target_side,
-                outcome,
-                target_hp_before,
-                target_hp_after,
-            });
-
-            if target_hp_after == 0 {
-                events.push(BattleTurnEvent::Fainted {
-                    side: target_side,
-                    team_slot: target_team_slot,
-                });
-            }
-        }
-
-        self.turn = self.turn.saturating_add(1);
-        self.clear_pending_actions();
-
-        Ok(ResolvedTurn {
-            turn: self.turn,
-            events,
-        })
-    }
-
     pub fn validate_move_against_reference<E: ReferenceEngine>(
         &self,
         reference: &E,
         side: Side,
         active_slot: FieldSlot,
         move_id: rp_core::MoveId,
+    ) -> Result<ReferenceMoveValidation, BattleStateError> {
+        self.validate_move_against_reference_with_critical_hit(
+            reference,
+            side,
+            active_slot,
+            move_id,
+            false,
+        )
+    }
+
+    pub fn validate_move_against_reference_with_critical_hit<E: ReferenceEngine>(
+        &self,
+        reference: &E,
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: rp_core::MoveId,
+        is_critical_hit: bool,
     ) -> Result<ReferenceMoveValidation, BattleStateError> {
         self.validate_side_index(side)?;
         self.validate_active_slot(side, active_slot)?;
@@ -314,7 +277,14 @@ impl<M: BattleMechanics> BattleState<M> {
             .pokemon_id;
 
         let local = self
-            .move_context(side, active_slot, move_id)
+            .move_context_with_critical_hit(
+                side,
+                active_slot,
+                move_id,
+                side.opponent(),
+                FieldSlot::new(0),
+                is_critical_hit,
+            )
             .map(|context| self.mechanics.move_outcome(context))?;
         let case = ReferenceCase {
             generation: self.generation,
@@ -332,7 +302,9 @@ impl<M: BattleMechanics> BattleState<M> {
             defender_team_slot,
             defender_pokemon_id: defender_id,
             move_id,
+            is_critical_hit,
             terrain: self.terrain.clone(),
+            weather: self.weather.clone(),
             expected: local,
         };
         let reference = reference.validate_move_case(&case);
@@ -344,7 +316,7 @@ impl<M: BattleMechanics> BattleState<M> {
         })
     }
 
-    fn validate_side_index(&self, side: Side) -> Result<(), BattleStateError> {
+    pub(super) fn validate_side_index(&self, side: Side) -> Result<(), BattleStateError> {
         if side.index() < self.sides.len() {
             Ok(())
         } else {
@@ -352,7 +324,7 @@ impl<M: BattleMechanics> BattleState<M> {
         }
     }
 
-    fn validate_active_slot(
+    pub(super) fn validate_active_slot(
         &self,
         side: Side,
         active_slot: FieldSlot,
@@ -364,7 +336,7 @@ impl<M: BattleMechanics> BattleState<M> {
         }
     }
 
-    fn active_pokemon(
+    pub(super) fn active_pokemon(
         &self,
         side: Side,
         active_slot: FieldSlot,
@@ -373,7 +345,7 @@ impl<M: BattleMechanics> BattleState<M> {
         Ok(&self.sides[side.index()].team.pokemon[team_slot.index()])
     }
 
-    fn validate_switch_target(
+    pub(super) fn validate_switch_target(
         &self,
         side: Side,
         target: BroughtSlot,
@@ -392,15 +364,35 @@ impl<M: BattleMechanics> BattleState<M> {
         Ok(())
     }
 
-    fn move_context(
+    pub(super) fn move_context(
         &self,
         side: Side,
         active_slot: FieldSlot,
         move_id: rp_core::MoveId,
+        defender_side: Side,
+        target_slot: FieldSlot,
+    ) -> Result<MoveContext<'_>, BattleStateError> {
+        self.move_context_with_critical_hit(
+            side,
+            active_slot,
+            move_id,
+            defender_side,
+            target_slot,
+            false,
+        )
+    }
+
+    pub(super) fn move_context_with_critical_hit(
+        &self,
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: rp_core::MoveId,
+        defender_side: Side,
+        target_slot: FieldSlot,
+        is_critical_hit: bool,
     ) -> Result<MoveContext<'_>, BattleStateError> {
         let attacker_battle = self.active_pokemon(side, active_slot)?;
-        let defender_side = side.opponent();
-        let defender_battle = self.active_pokemon(defender_side, FieldSlot::new(0))?;
+        let defender_battle = self.active_pokemon(defender_side, target_slot)?;
         let attacker_dex = find_pokemon(&self.snapshot, attacker_battle.pokemon_id).ok_or(
             BattleStateError::MissingPokemon {
                 pokemon_id: attacker_battle.pokemon_id,
@@ -427,63 +419,237 @@ impl<M: BattleMechanics> BattleState<M> {
                 battle: defender_battle,
             },
             move_data,
+            is_critical_hit,
             terrain: self.terrain.as_ref(),
+            weather: self.weather.as_ref(),
         })
     }
 
-    fn move_order(&self) -> [Side; 2] {
-        let left_speed = self
-            .active_speed(Side::Left, FieldSlot::new(0))
-            .unwrap_or(0);
-        let right_speed = self
-            .active_speed(Side::Right, FieldSlot::new(0))
-            .unwrap_or(0);
+    pub(super) fn snapshot_pokemon(
+        &self,
+        pokemon_id: rp_core::PokemonId,
+    ) -> Result<&rp_pokemon::PokemonData, BattleStateError> {
+        find_pokemon(&self.snapshot, pokemon_id)
+            .ok_or(BattleStateError::MissingPokemon { pokemon_id })
+    }
 
-        if right_speed > left_speed {
-            [Side::Right, Side::Left]
+    pub(super) fn validate_target_slot(
+        &self,
+        side: Side,
+        target_slot: FieldSlot,
+    ) -> Result<(), BattleStateError> {
+        if target_slot.index() < self.style.active_slots() {
+            Ok(())
         } else {
-            [Side::Left, Side::Right]
+            Err(BattleStateError::InvalidTargetSlot { side, target_slot })
         }
     }
 
-    fn active_speed(&self, side: Side, active_slot: FieldSlot) -> Result<u16, BattleStateError> {
-        let pokemon = self.active_pokemon(side, active_slot)?;
-        Ok(effective_speed(pokemon))
+    pub(super) fn validate_move_target(
+        &self,
+        side: Side,
+        active_slot: FieldSlot,
+        target_slot: FieldSlot,
+        move_data: &rp_pokemon::MoveData,
+    ) -> Result<(), BattleStateError> {
+        match move_data.target_key.as_str() {
+            "user" => {
+                if target_slot != active_slot {
+                    return Err(BattleStateError::InvalidMoveTarget {
+                        move_id: move_data.id,
+                        target_key: move_data.target_key.clone(),
+                        active_slot,
+                        target_slot,
+                    });
+                }
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "user-or-ally" => {
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "ally" => {
+                if target_slot == active_slot {
+                    return Err(BattleStateError::InvalidMoveTarget {
+                        move_id: move_data.id,
+                        target_key: move_data.target_key.clone(),
+                        active_slot,
+                        target_slot,
+                    });
+                }
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "user-and-allies" => {
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "all-allies" => {
+                if target_slot == active_slot {
+                    return Err(BattleStateError::InvalidMoveTarget {
+                        move_id: move_data.id,
+                        target_key: move_data.target_key.clone(),
+                        active_slot,
+                        target_slot,
+                    });
+                }
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "all-pokemon" | "all-other-pokemon" => {
+                if target_slot.index() < self.style.active_slots() {
+                    Ok(())
+                } else {
+                    Err(BattleStateError::InvalidTargetSlot { side, target_slot })
+                }
+            }
+            "entire-field" => {
+                if target_slot.index() < self.style.active_slots() {
+                    Ok(())
+                } else {
+                    Err(BattleStateError::InvalidTargetSlot { side, target_slot })
+                }
+            }
+            "users-field" => {
+                self.validate_target_slot(side, target_slot)?;
+                Ok(())
+            }
+            "opponents-field" => {
+                let target_side = side.opponent();
+                self.validate_target_slot(target_side, target_slot)?;
+                Ok(())
+            }
+            _ => {
+                let target_side = side.opponent();
+                self.validate_target_slot(target_side, target_slot)?;
+                Ok(())
+            }
+        }
+    }
+
+    pub(super) fn resolved_move_targets(
+        &self,
+        side: Side,
+        active_slot: FieldSlot,
+        target_slot: FieldSlot,
+        move_data: &rp_pokemon::MoveData,
+    ) -> Result<Vec<ResolvedMoveTarget>, BattleStateError> {
+        let mut targets = Vec::new();
+
+        match move_data.target_key.as_str() {
+            "user-and-allies" => {
+                for slot in (0..self.style.active_slots()).map(FieldSlot::new) {
+                    if self.active_pokemon(side, slot)?.current_hp > 0 {
+                        targets.push(ResolvedMoveTarget { side, slot });
+                    }
+                }
+            }
+            "all-allies" => {
+                for slot in (0..self.style.active_slots()).map(FieldSlot::new) {
+                    if slot != active_slot && self.active_pokemon(side, slot)?.current_hp > 0 {
+                        targets.push(ResolvedMoveTarget { side, slot });
+                    }
+                }
+            }
+            "all-opponents" => {
+                for slot in (0..self.style.active_slots()).map(FieldSlot::new) {
+                    if self.active_pokemon(side.opponent(), slot)?.current_hp > 0 {
+                        targets.push(ResolvedMoveTarget {
+                            side: side.opponent(),
+                            slot,
+                        });
+                    }
+                }
+            }
+            "all-pokemon" => {
+                for target_side in Side::ALL {
+                    for slot in (0..self.style.active_slots()).map(FieldSlot::new) {
+                        if self.active_pokemon(target_side, slot)?.current_hp > 0 {
+                            targets.push(ResolvedMoveTarget {
+                                side: target_side,
+                                slot,
+                            });
+                        }
+                    }
+                }
+            }
+            "all-other-pokemon" => {
+                for target_side in Side::ALL {
+                    for slot in (0..self.style.active_slots()).map(FieldSlot::new) {
+                        if target_side == side && slot == active_slot {
+                            continue;
+                        }
+                        if self.active_pokemon(target_side, slot)?.current_hp > 0 {
+                            targets.push(ResolvedMoveTarget {
+                                side: target_side,
+                                slot,
+                            });
+                        }
+                    }
+                }
+            }
+            "user" | "user-or-ally" | "ally" | "users-field" => {
+                targets.push(ResolvedMoveTarget {
+                    side,
+                    slot: target_slot,
+                });
+            }
+            _ => {
+                let target_side = side.opponent();
+                let slot = redirect_doubles_target_slot(self, target_side, target_slot)?;
+                targets.push(ResolvedMoveTarget {
+                    side: target_side,
+                    slot,
+                });
+            }
+        }
+
+        Ok(targets)
     }
 }
 
-fn effective_speed(pokemon: &BattlePokemon) -> u16 {
-    let speed = calculate_non_hp_stat(
-        nonzero_or(pokemon.base_stats.speed, 100),
-        pokemon.ivs.speed,
-        pokemon.evs.speed,
-        pokemon.level,
-    );
-    saturate_u16(apply_stage(u32::from(speed), pokemon.stat_stages.speed))
-}
-
-fn apply_stage(base: u32, stage: i8) -> u32 {
-    apply_stage_ratio(base, stage).max(1)
-}
-
-fn apply_stage_ratio(base: u32, stage: i8) -> u32 {
-    let clamped = stage.clamp(-6, 6);
-    let (num, den) = if clamped >= 0 {
-        (u32::from((2 + clamped) as u8), 2)
-    } else {
-        (2, u32::from((2 + (-clamped)) as u8))
-    };
-    (base * num) / den
-}
-
-fn nonzero_or(value: u16, fallback: u16) -> u16 {
-    if value == 0 {
-        fallback
-    } else {
-        value
+pub(super) fn move_target_field_side(side: Side, move_data: &rp_pokemon::MoveData) -> Option<Side> {
+    match move_data.target_key.as_str() {
+        "users-field" => Some(side),
+        "opponents-field" => Some(side.opponent()),
+        _ => None,
     }
 }
 
-fn saturate_u16(value: u32) -> u16 {
-    u16::try_from(value).unwrap_or(u16::MAX)
+pub(super) fn move_targets_entire_field(move_data: &rp_pokemon::MoveData) -> bool {
+    move_data.target_key == "entire-field"
+}
+
+pub(super) fn move_target_primary_side(side: Side, move_data: &rp_pokemon::MoveData) -> Side {
+    match move_data.target_key.as_str() {
+        "user" | "user-or-ally" | "ally" | "user-and-allies" | "all-allies" | "users-field"
+        | "entire-field" => side,
+        _ => side.opponent(),
+    }
+}
+
+pub(super) struct ResolvedMoveTarget {
+    pub(super) side: Side,
+    pub(super) slot: FieldSlot,
+}
+
+fn redirect_doubles_target_slot<M: BattleMechanics>(
+    battle: &BattleState<M>,
+    target_side: Side,
+    target_slot: FieldSlot,
+) -> Result<FieldSlot, BattleStateError> {
+    if battle.style != super::BattleStyle::Doubles
+        || battle.active_pokemon(target_side, target_slot)?.current_hp > 0
+    {
+        return Ok(target_slot);
+    }
+
+    for slot in (0..battle.style.active_slots()).map(FieldSlot::new) {
+        if slot != target_slot && battle.active_pokemon(target_side, slot)?.current_hp > 0 {
+            return Ok(slot);
+        }
+    }
+
+    Ok(target_slot)
 }

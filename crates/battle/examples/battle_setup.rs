@@ -137,6 +137,7 @@ fn main() {
             BattleAction::UseMove {
                 active_slot: FieldSlot::new(0),
                 move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
             },
         )
         .unwrap();
@@ -146,6 +147,7 @@ fn main() {
             BattleAction::UseMove {
                 active_slot: FieldSlot::new(0),
                 move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
             },
         )
         .unwrap();
@@ -200,6 +202,7 @@ fn sample_snapshot() -> DexSnapshot {
                 secondary_type: Some(Type::Poison),
                 ability_ids: vec![AbilityId::new(1)],
                 item_ids: vec![ItemId::new(1)],
+                base_stats: rp_pokemon::BaseStats::default(),
             },
             PokemonData {
                 id: PokemonId::new(2),
@@ -211,6 +214,7 @@ fn sample_snapshot() -> DexSnapshot {
                 secondary_type: None,
                 ability_ids: vec![AbilityId::new(2)],
                 item_ids: vec![],
+                base_stats: rp_pokemon::BaseStats::default(),
             },
             PokemonData {
                 id: PokemonId::new(3),
@@ -222,6 +226,7 @@ fn sample_snapshot() -> DexSnapshot {
                 secondary_type: None,
                 ability_ids: vec![],
                 item_ids: vec![],
+                base_stats: rp_pokemon::BaseStats::default(),
             },
         ],
         moves: vec![
@@ -232,8 +237,14 @@ fn sample_snapshot() -> DexSnapshot {
                 version_group: VersionGroup::new(Generation::Gen1, "red-blue"),
                 power: Some(40),
                 accuracy: Some(95),
+                priority: 0,
+                target_key: String::from("selected-pokemon"),
+                short_effect: None,
                 move_type: Type::Grass,
                 is_physical: true,
+                pp: 0,
+                crit_rate: 0,
+                flags: Vec::new(),
             },
             MoveData {
                 id: MoveId::new(2),
@@ -242,8 +253,14 @@ fn sample_snapshot() -> DexSnapshot {
                 version_group: VersionGroup::new(Generation::Gen1, "red-blue"),
                 power: Some(40),
                 accuracy: Some(100),
+                priority: 0,
+                target_key: String::from("selected-pokemon"),
+                short_effect: None,
                 move_type: Type::Fire,
                 is_physical: false,
+                pp: 0,
+                crit_rate: 0,
+                flags: Vec::new(),
             },
         ],
         abilities: vec![

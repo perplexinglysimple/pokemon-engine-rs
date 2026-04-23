@@ -64,7 +64,7 @@ fn run(args: Vec<String>) -> Result<(), String> {
     result.map(|_| ()).map_err(render_import_error)
 }
 
-fn create_parent_dir(path: &PathBuf) -> Result<(), String> {
+fn create_parent_dir(path: &std::path::Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| {
             format!(

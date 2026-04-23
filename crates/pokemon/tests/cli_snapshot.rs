@@ -43,6 +43,12 @@ fn cli_writes_selected_snapshot_file() {
     let document = load_snapshot_file(&output).unwrap();
     assert_eq!(document.meta.dataset_key, "gen1-red-blue");
     assert_eq!(document.snapshot.pokemon.len(), 1);
+    assert_eq!(document.snapshot.moves[0].priority, 1);
+    assert_eq!(document.snapshot.moves[0].target_key, "selected-pokemon");
+    assert_eq!(
+        document.snapshot.moves[0].short_effect.as_deref(),
+        Some("Hits the target.")
+    );
 }
 
 #[test]
@@ -73,6 +79,12 @@ fn cli_writes_generation_snapshot_directory() {
     let document = load_snapshot_dir(&output).unwrap();
     assert_eq!(document.meta.dataset_key, "gen1-red-blue");
     assert_eq!(document.snapshot.moves.len(), 1);
+    assert_eq!(document.snapshot.moves[0].priority, 1);
+    assert_eq!(document.snapshot.moves[0].target_key, "selected-pokemon");
+    assert_eq!(
+        document.snapshot.moves[0].short_effect.as_deref(),
+        Some("Hits the target.")
+    );
 }
 
 fn routes_for_selected_import() -> BTreeMap<String, String> {
@@ -209,6 +221,12 @@ fn move_body(id: u32, name: &str, move_type: &str, version_group: &str, power: u
         "name": name,
         "accuracy": 100,
         "power": 40,
+        "priority": 1,
+        "target": { "name": "selected-pokemon" },
+        "effect_entries": [{
+            "short_effect": "Hits the target.",
+            "language": { "name": "en" }
+        }],
         "type": { "name": move_type },
         "damage_class": { "name": "physical" },
         "past_values": [{

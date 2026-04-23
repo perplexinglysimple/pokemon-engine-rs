@@ -154,6 +154,14 @@ pub(super) struct PokeApiPokemon {
     #[serde(default)]
     pub forms: Vec<PokeApiNameResource>,
     pub types: Vec<PokeApiPokemonType>,
+    #[serde(default)]
+    pub stats: Vec<PokeApiPokemonStat>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct PokeApiPokemonStat {
+    pub base_stat: u16,
+    pub stat: PokeApiNameResource,
 }
 
 #[derive(Debug, Deserialize)]
@@ -213,11 +221,25 @@ pub(super) struct PokeApiMove {
     pub name: String,
     pub accuracy: Option<u32>,
     pub power: Option<u16>,
+    #[serde(default)]
+    pub pp: u8,
+    pub priority: i8,
+    pub target: PokeApiNameResource,
+    #[serde(default)]
+    pub effect_entries: Vec<PokeApiAbilityEffectEntry>,
     #[serde(rename = "type")]
     pub move_type: PokeApiNameResource,
     pub damage_class: PokeApiNameResource,
     #[serde(default)]
     pub past_values: Vec<PokeApiPastMoveStatValues>,
+    #[serde(default)]
+    pub flags: Vec<PokeApiNameResource>,
+    pub meta: Option<PokeApiMoveMeta>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct PokeApiMoveMeta {
+    pub crit_rate: u8,
 }
 
 #[derive(Debug, Deserialize)]

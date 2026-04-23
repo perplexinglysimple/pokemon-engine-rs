@@ -5,7 +5,7 @@ use reqwest::blocking::Client;
 use rp_core::{AbilityId, Generation, ItemId, MoveId, PokemonId, SpeciesId, VersionGroup};
 
 use crate::dex::{
-    AbilityData, FormBattleMechanic, ItemData, LearnsetEntry, MoveData, PokemonData,
+    AbilityData, BaseStats, FormBattleMechanic, ItemData, LearnsetEntry, MoveData, PokemonData,
     PokemonFormData, Type, TypeMatchup,
 };
 use crate::loader::DexSnapshotDocument;
@@ -326,6 +326,8 @@ fn map_pokemon_bundle(
         &pokemon,
     )?;
 
+    let base_stats = map_base_stats(&pokemon.stats);
+
     Ok(ImportedPokemonBundle {
         pokemon: PokemonData {
             id: PokemonId::new(pokemon.id),
@@ -337,6 +339,7 @@ fn map_pokemon_bundle(
             secondary_type,
             ability_ids,
             item_ids,
+            base_stats,
         },
         learnsets,
         forms,
@@ -508,6 +511,15 @@ fn import_move(
         }
     }
 
+    let short_effect = move_data
+        .effect_entries
+        .iter()
+        .find(|entry| entry.language.name == "en")
+        .map(|entry| entry.short_effect.clone());
+
+    let flags = move_data.flags.iter().map(|f| f.name.clone()).collect();
+    let crit_rate = move_data.meta.as_ref().map(|m| m.crit_rate).unwrap_or(0);
+
     Ok(MoveData {
         id: MoveId::new(move_data.id),
         name: move_data.name,
@@ -515,8 +527,14 @@ fn import_move(
         version_group: config.version_group.clone(),
         power,
         accuracy,
+        priority: move_data.priority,
+        target_key: move_data.target.name,
+        short_effect,
         move_type,
         is_physical: move_data.damage_class.name == "physical",
+        pp: move_data.pp,
+        crit_rate,
+        flags,
     })
 }
 
@@ -556,7 +574,7 @@ fn import_item(
     item_name: &str,
 ) -> Result<ItemData, ImportError> {
     let item: PokeApiItem = fetch_resource(client, config, "item", item_name)?;
-    Ok(map_item(config.generation, &config.version_group, item)?)
+    map_item(config.generation, &config.version_group, item)
 }
 
 fn map_item(
@@ -959,6 +977,22 @@ fn generation_number(generation: Generation) -> u8 {
         Generation::Gen8 => 8,
         Generation::Gen9 => 9,
     }
+}
+
+fn map_base_stats(stats: &[super::api::PokeApiPokemonStat]) -> BaseStats {
+    let mut base = BaseStats::default();
+    for stat in stats {
+        match stat.stat.name.as_str() {
+            "hp" => base.hp = stat.base_stat,
+            "attack" => base.attack = stat.base_stat,
+            "defense" => base.defense = stat.base_stat,
+            "special-attack" => base.special_attack = stat.base_stat,
+            "special-defense" => base.special_defense = stat.base_stat,
+            "speed" => base.speed = stat.base_stat,
+            _ => {}
+        }
+    }
+    base
 }
 
 fn parse_resource_id(url: &str) -> Result<u32, ImportError> {

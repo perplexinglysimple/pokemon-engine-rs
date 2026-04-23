@@ -43,11 +43,26 @@ fn imports_selected_resources_into_snapshot_schema() {
         document.snapshot.moves[0].move_type,
         crate::dex::Type::Normal
     );
+    assert_eq!(document.snapshot.moves[0].priority, 1);
+    assert_eq!(document.snapshot.moves[0].target_key, "selected-pokemon");
+    assert_eq!(
+        document.snapshot.moves[0].short_effect.as_deref(),
+        Some("Hits the target.")
+    );
+    assert_eq!(document.snapshot.moves[0].pp, 35);
+    assert_eq!(document.snapshot.moves[0].crit_rate, 0);
+    assert!(document.snapshot.moves[0]
+        .flags
+        .contains(&String::from("contact")));
     assert_eq!(
         document.snapshot.abilities[0].short_effect.as_deref(),
         Some("Boosts grass moves.")
     );
     assert_eq!(document.snapshot.items[0].category, "medicine");
+    assert_eq!(document.snapshot.pokemon[0].base_stats.hp, 45);
+    assert_eq!(document.snapshot.pokemon[0].base_stats.attack, 49);
+    assert_eq!(document.snapshot.pokemon[0].base_stats.special_attack, 65);
+    assert_eq!(document.snapshot.pokemon[0].base_stats.speed, 45);
 }
 
 #[test]
@@ -60,11 +75,24 @@ fn imports_full_generation_snapshot() {
     assert_eq!(document.meta.dataset_key, "gen1-red-blue");
     assert_eq!(document.snapshot.pokemon.len(), 1);
     assert_eq!(document.snapshot.moves.len(), 1);
+    assert_eq!(document.snapshot.moves[0].priority, 1);
+    assert_eq!(document.snapshot.moves[0].target_key, "selected-pokemon");
+    assert_eq!(
+        document.snapshot.moves[0].short_effect.as_deref(),
+        Some("Hits the target.")
+    );
+    assert_eq!(document.snapshot.moves[0].pp, 35);
+    assert_eq!(document.snapshot.moves[0].crit_rate, 0);
+    assert!(document.snapshot.moves[0]
+        .flags
+        .contains(&String::from("contact")));
     assert_eq!(document.snapshot.abilities.len(), 1);
     assert_eq!(document.snapshot.items.len(), 1);
     assert_eq!(document.snapshot.learnsets.len(), 1);
     assert_eq!(document.snapshot.forms.len(), 1);
     assert_eq!(document.snapshot.type_chart.len(), 4);
+    assert_eq!(document.snapshot.pokemon[0].base_stats.hp, 45);
+    assert_eq!(document.snapshot.pokemon[0].base_stats.speed, 45);
 }
 
 #[test]
@@ -264,6 +292,28 @@ fn writes_imported_generation_snapshot_file() {
 
     assert_eq!(document.meta.dataset_key, loaded.meta.dataset_key);
     assert_eq!(loaded.snapshot.items.len(), 1);
+}
+
+#[test]
+fn imports_high_crit_rate_and_no_contact_flag() {
+    let mut routes = routes_for_selected_import();
+    routes.insert(
+        String::from("/move/slash"),
+        move_body_with_meta(163, "slash", "normal", 1, vec!["protect"]),
+    );
+    let server = spawn_http_server(routes);
+    let mut config = sample_config(server.base_url());
+    config.moves = vec![String::from("slash")];
+
+    let document = import_pokeapi_snapshot(&config).unwrap();
+
+    assert_eq!(document.snapshot.moves[0].crit_rate, 1);
+    assert!(!document.snapshot.moves[0]
+        .flags
+        .contains(&String::from("contact")));
+    assert!(document.snapshot.moves[0]
+        .flags
+        .contains(&String::from("protect")));
 }
 
 fn sample_config(base_url: String) -> PokeApiImportConfig {
@@ -650,7 +700,15 @@ fn pokemon_body_with_forms(
             ]
         })).collect::<Vec<_>>(),
         "forms": forms.into_iter().map(|form_name| serde_json::json!({ "name": form_name })).collect::<Vec<_>>(),
-        "types": types
+        "types": types,
+        "stats": [
+            { "base_stat": 45, "stat": { "name": "hp" } },
+            { "base_stat": 49, "stat": { "name": "attack" } },
+            { "base_stat": 49, "stat": { "name": "defense" } },
+            { "base_stat": 65, "stat": { "name": "special-attack" } },
+            { "base_stat": 65, "stat": { "name": "special-defense" } },
+            { "base_stat": 45, "stat": { "name": "speed" } }
+        ]
     })
     .to_string()
 }
@@ -690,9 +748,48 @@ fn move_body(
         "name": name,
         "accuracy": 100,
         "power": 40,
+        "pp": 35,
+        "priority": 1,
+        "target": { "name": "selected-pokemon" },
+        "effect_entries": [
+            {
+                "short_effect": "Hits the target.",
+                "language": { "name": "en" }
+            }
+        ],
         "type": { "name": move_type },
         "damage_class": { "name": "physical" },
-        "past_values": past_values
+        "past_values": past_values,
+        "flags": [
+            { "name": "contact" },
+            { "name": "protect" }
+        ],
+        "meta": { "crit_rate": 0 }
+    })
+    .to_string()
+}
+
+fn move_body_with_meta(
+    id: u32,
+    name: &str,
+    move_type: &str,
+    crit_rate: u8,
+    flags: Vec<&str>,
+) -> String {
+    serde_json::json!({
+        "id": id,
+        "name": name,
+        "accuracy": 100,
+        "power": 70,
+        "pp": 20,
+        "priority": 0,
+        "target": { "name": "selected-pokemon" },
+        "effect_entries": [],
+        "type": { "name": move_type },
+        "damage_class": { "name": "physical" },
+        "past_values": [],
+        "flags": flags.into_iter().map(|f| serde_json::json!({ "name": f })).collect::<Vec<_>>(),
+        "meta": { "crit_rate": crit_rate }
     })
     .to_string()
 }

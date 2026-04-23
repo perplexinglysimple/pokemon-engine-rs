@@ -4,7 +4,7 @@ use rp_core::{AbilityId, Generation, ItemId, MechanicsFlavor, MoveId, PokemonId,
 use rp_pokemon::DexSnapshot;
 use serde::{Deserialize, Serialize};
 
-use crate::mechanics::MoveOutcome;
+use crate::mechanics::{Accuracy, MoveOutcome};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BattleStyle {
@@ -328,10 +328,20 @@ pub enum Terrain {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Weather {
+    Rain { turns_remaining: u8 },
+    HarshSunlight { turns_remaining: u8 },
+    Sandstorm { turns_remaining: u8 },
+    Hail { turns_remaining: u8 },
+    Snow { turns_remaining: u8 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleAction {
     UseMove {
         active_slot: FieldSlot,
         move_id: MoveId,
+        target_slot: FieldSlot,
     },
     Switch {
         active_slot: FieldSlot,
@@ -354,9 +364,93 @@ pub enum BattleTurnEvent {
         active_slot: FieldSlot,
         move_id: MoveId,
         target_side: Side,
+        target_slot: FieldSlot,
         outcome: MoveOutcome,
         target_hp_before: u16,
         target_hp_after: u16,
+    },
+    MoveMissed {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+        accuracy: Accuracy,
+    },
+    MoveHadNoEffect {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+        outcome: MoveOutcome,
+    },
+    PokemonHealed {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+        hp_before: u16,
+        hp_after: u16,
+    },
+    ProtectStarted {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+    },
+    MoveBlockedByProtect {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+    },
+    StatStagesChanged {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+        before: StatStages,
+        after: StatStages,
+    },
+    StatusConditionApplied {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        target_slot: FieldSlot,
+        status_condition: StatusCondition,
+    },
+    FieldMoveUsed {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        target_side: Side,
+        outcome: MoveOutcome,
+    },
+    EntireFieldMoveUsed {
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: MoveId,
+        outcome: MoveOutcome,
+    },
+    WeatherDamage {
+        side: Side,
+        active_slot: FieldSlot,
+        team_slot: TeamSlot,
+        weather: Weather,
+        hp_before: u16,
+        hp_after: u16,
+    },
+    StatusConditionDamage {
+        side: Side,
+        active_slot: FieldSlot,
+        team_slot: TeamSlot,
+        status_condition: StatusCondition,
+        hp_before: u16,
+        hp_after: u16,
     },
     Fainted {
         side: Side,
@@ -382,4 +476,5 @@ pub struct BattleState<M> {
     pub pending_actions: Vec<Vec<Option<BattleAction>>>,
     pub turn: u16,
     pub terrain: Option<Terrain>,
+    pub weather: Option<Weather>,
 }

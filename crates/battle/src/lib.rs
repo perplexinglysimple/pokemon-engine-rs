@@ -9,5 +9,5 @@ pub use reference::{ReferenceCase, ReferenceEngine, ReferenceMoveValidation};
 pub use state::{
     BattleAction, BattlePokemon, BattleSide, BattleSideSetup, BattleState, BattleStateError,
     BattleStyle, BattleTeam, BattleTurnEvent, BroughtSlot, FieldSlot, ResolvedTurn, Side, StatLine,
-    StatStages, StatusCondition, TeamSlot, Terrain, VolatileCondition,
+    StatStages, StatusCondition, TeamSlot, Terrain, VolatileCondition, Weather,
 };

@@ -756,6 +756,7 @@ mod tests {
             secondary_type: Some(Type::Poison),
             ability_ids: vec![AbilityId::new(1)],
             item_ids: vec![ItemId::new(1)],
+            base_stats: crate::dex::BaseStats::default(),
         }
     }
 
@@ -767,8 +768,14 @@ mod tests {
             version_group: VersionGroup::new(Generation::Gen1, "red-blue"),
             power: Some(40),
             accuracy: Some(100),
+            priority: 0,
+            target_key: String::from("selected-pokemon"),
+            short_effect: None,
             move_type: Type::Normal,
             is_physical: true,
+            pp: 35,
+            crit_rate: 0,
+            flags: Vec::new(),
         }
     }
 

@@ -107,6 +107,8 @@ pub enum BattleStateError {
     InvalidSideIndex { side: usize },
     #[error("field slot {active_slot:?} is out of bounds for side {side}")]
     InvalidActiveSlot { side: Side, active_slot: FieldSlot },
+    #[error("target field slot {target_slot:?} is out of bounds for side {side}")]
+    InvalidTargetSlot { side: Side, target_slot: FieldSlot },
     #[error("brought slot {brought_slot:?} is out of bounds for side {side}")]
     InvalidBroughtSlot {
         side: Side,
@@ -117,16 +119,31 @@ pub enum BattleStateError {
         pokemon_id: PokemonId,
         move_id: MoveId,
     },
+    #[error("move {move_id:?} with target {target_key} cannot use target slot {target_slot:?} from active slot {active_slot:?}")]
+    InvalidMoveTarget {
+        move_id: MoveId,
+        target_key: String,
+        active_slot: FieldSlot,
+        target_slot: FieldSlot,
+    },
     #[error("brought slot {target:?} is out of bounds for side {side}")]
     InvalidSwitchTarget { side: Side, target: BroughtSlot },
     #[error("side {side} cannot switch to already-active brought slot {target:?}")]
     SwitchTargetAlreadyOnField { side: Side, target: BroughtSlot },
+    #[error("side {side} already has another pending switch into brought slot {target:?}")]
+    SwitchTargetAlreadyQueued { side: Side, target: BroughtSlot },
     #[error("side {side} cannot switch to fainted brought slot {target:?}")]
     SwitchTargetFainted { side: Side, target: BroughtSlot },
     #[error("turn resolution currently supports only singles battles")]
     UnsupportedStyleForResolution,
+    #[error("action generation currently supports only singles battles")]
+    UnsupportedStyleForActionGeneration,
     #[error("cannot resolve turn before all actions are queued")]
     ActionsNotReady,
+    #[error("accuracy roll {roll} for side {side} must be between 1 and 100")]
+    InvalidAccuracyRoll { side: Side, roll: u8 },
+    #[error("target pokemon on side {side} field slot {target_slot:?} has fainted")]
+    TargetPokemonFainted { side: Side, target_slot: FieldSlot },
     #[error("active pokemon on side {side} has fainted and cannot act")]
     ActivePokemonFainted { side: Side },
 }

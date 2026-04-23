@@ -1,4 +1,4 @@
-use crate::{DexSnapshot, PokemonData, Type};
+use crate::{dex::Nature, dex::StatKind, DexSnapshot, PokemonData, Type};
 
 pub fn calculate_hp_stat(base: u16, iv: u16, ev: u16, level: u8) -> u16 {
     if base == 1 {
@@ -53,6 +53,12 @@ pub fn combined_type_modifier_percent(
     saturate_u16((primary * secondary) / 100)
 }
 
+/// Applies a nature modifier to a calculated stat value.
+pub fn apply_nature_modifier(stat: u16, nature: Nature, kind: StatKind) -> u16 {
+    let modifier = u32::from(nature.modifier(kind));
+    saturate_u16((u32::from(stat) * modifier) / 100)
+}
+
 pub fn same_type_attack_bonus_percent(move_type: Type, attacker: &PokemonData) -> u16 {
     if attacker.primary_type == move_type || attacker.secondary_type == Some(move_type) {
         150
@@ -78,11 +84,13 @@ fn saturate_u16(value: u32) -> u16 {
 mod tests {
     use rp_core::{AbilityId, Generation, ItemId, PokemonId, SpeciesId, VersionGroup};
 
-    use crate::{DexSnapshot, PokemonData, Type, TypeMatchup};
+    use crate::{
+        dex::BaseStats, dex::Nature, dex::StatKind, DexSnapshot, PokemonData, Type, TypeMatchup,
+    };
 
     use super::{
-        calculate_hp_stat, calculate_non_hp_stat, combined_type_modifier_percent,
-        same_type_attack_bonus_percent, type_modifier_percent,
+        apply_nature_modifier, calculate_hp_stat, calculate_non_hp_stat,
+        combined_type_modifier_percent, same_type_attack_bonus_percent, type_modifier_percent,
     };
 
     #[test]
@@ -128,6 +136,41 @@ mod tests {
         assert_eq!(same_type_attack_bonus_percent(Type::Fire, &attacker), 100);
     }
 
+    #[test]
+    fn nature_modifier_boosts_correct_stat() {
+        assert_eq!(Nature::Adamant.modifier(StatKind::Attack), 110);
+        assert_eq!(Nature::Adamant.modifier(StatKind::SpecialAttack), 90);
+        assert_eq!(Nature::Adamant.modifier(StatKind::Defense), 100);
+    }
+
+    #[test]
+    fn neutral_nature_gives_no_modifier() {
+        for stat in [
+            StatKind::Attack,
+            StatKind::Defense,
+            StatKind::SpecialAttack,
+            StatKind::SpecialDefense,
+            StatKind::Speed,
+        ] {
+            assert_eq!(Nature::Hardy.modifier(stat), 100);
+            assert_eq!(Nature::Docile.modifier(stat), 100);
+            assert_eq!(Nature::Serious.modifier(stat), 100);
+            assert_eq!(Nature::Bashful.modifier(stat), 100);
+            assert_eq!(Nature::Quirky.modifier(stat), 100);
+        }
+    }
+
+    #[test]
+    fn apply_nature_modifier_scales_stat_correctly() {
+        let base = calculate_non_hp_stat(130, 31, 252, 100);
+        let boosted = apply_nature_modifier(base, Nature::Modest, StatKind::SpecialAttack);
+        let reduced = apply_nature_modifier(base, Nature::Modest, StatKind::Attack);
+        assert!(boosted > base);
+        assert!(reduced < base);
+        assert_eq!(boosted, (u32::from(base) * 110 / 100) as u16);
+        assert_eq!(reduced, (u32::from(base) * 90 / 100) as u16);
+    }
+
     fn sample_pokemon(primary_type: Type, secondary_type: Option<Type>) -> PokemonData {
         PokemonData {
             id: PokemonId::new(1),
@@ -139,6 +182,7 @@ mod tests {
             secondary_type,
             ability_ids: vec![AbilityId::new(1)],
             item_ids: vec![ItemId::new(1)],
+            base_stats: BaseStats::default(),
         }
     }
 }
