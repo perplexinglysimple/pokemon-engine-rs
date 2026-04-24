@@ -34,9 +34,53 @@ impl Accuracy {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Probability {
+    pub numerator: u16,
+    pub denominator: u16,
+}
+
+impl Probability {
+    pub const fn new(numerator: u16, denominator: u16) -> Self {
+        Self {
+            numerator,
+            denominator,
+        }
+    }
+
+    pub const fn never() -> Self {
+        Self::new(0, 1)
+    }
+
+    pub const fn always() -> Self {
+        Self::new(1, 1)
+    }
+
+    pub fn as_f64(self) -> f64 {
+        f64::from(self.numerator) / f64::from(self.denominator)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MoveOutcome {
     pub damage: DamageRange,
     pub accuracy: Accuracy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MoveOutcomeBranches {
+    pub normal: MoveOutcome,
+    pub critical: MoveOutcome,
+    pub critical_hit_chance: Probability,
+}
+
+impl MoveOutcomeBranches {
+    pub const fn pick(self, is_critical_hit: bool) -> MoveOutcome {
+        if is_critical_hit {
+            self.critical
+        } else {
+            self.normal
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +118,28 @@ pub trait BattleMechanics {
 
     fn accuracy(&self, context: MoveContext<'_>) -> Accuracy {
         self.move_outcome(context).accuracy
+    }
+
+    fn critical_hit_chance(&self, context: &MoveContext<'_>) -> Probability {
+        reported_critical_hit_chance(context)
+    }
+
+    fn move_outcome_branches(&self, mut context: MoveContext<'_>) -> MoveOutcomeBranches {
+        context.is_critical_hit = false;
+        let normal = self.move_outcome(context.clone());
+        let critical_hit_chance = self.critical_hit_chance(&context);
+        let critical = if critical_hit_chance == Probability::never() {
+            normal
+        } else {
+            context.is_critical_hit = true;
+            self.move_outcome(context)
+        };
+
+        MoveOutcomeBranches {
+            normal,
+            critical,
+            critical_hit_chance,
+        }
     }
 }
 
@@ -146,6 +212,29 @@ pub fn reported_accuracy(context: &MoveContext<'_>) -> Accuracy {
     Accuracy::chance(saturate_u8(modified.min(100)))
 }
 
+pub fn reported_critical_hit_chance(context: &MoveContext<'_>) -> Probability {
+    if context.move_data.power.unwrap_or(0) == 0 {
+        return Probability::never();
+    }
+
+    if matches!(
+        defender_ability_name(context),
+        Some("Battle Armor") | Some("Shell Armor")
+    ) {
+        return Probability::never();
+    }
+
+    match context.move_data.generation {
+        Generation::Gen1 => gen1_critical_hit_chance(context),
+        Generation::Gen2 | Generation::Gen3 | Generation::Gen4 | Generation::Gen5 => {
+            critical_hit_chance_from_stage(context.move_data.crit_rate, &GEN2_TO_5_CRIT_STAGES)
+        }
+        Generation::Gen6 | Generation::Gen7 | Generation::Gen8 | Generation::Gen9 => {
+            critical_hit_chance_from_stage(context.move_data.crit_rate, &GEN6_PLUS_CRIT_STAGES)
+        }
+    }
+}
+
 fn weather_accuracy_override(context: &MoveContext<'_>) -> Option<Accuracy> {
     let move_name = context.move_data.name.to_ascii_lowercase();
     match context.weather {
@@ -160,6 +249,55 @@ fn weather_accuracy_override(context: &MoveContext<'_>) -> Option<Accuracy> {
         Some(Weather::Hail { .. }) if move_name == "blizzard" => Some(Accuracy::always_hits()),
         _ => None,
     }
+}
+
+const GEN2_TO_5_CRIT_STAGES: [Probability; 5] = [
+    Probability::new(1, 16),
+    Probability::new(1, 8),
+    Probability::new(1, 4),
+    Probability::new(1, 3),
+    Probability::new(1, 2),
+];
+
+const GEN6_PLUS_CRIT_STAGES: [Probability; 4] = [
+    Probability::new(1, 24),
+    Probability::new(1, 8),
+    Probability::new(1, 2),
+    Probability::always(),
+];
+
+fn critical_hit_chance_from_stage(stage: u8, table: &[Probability]) -> Probability {
+    table
+        .get(usize::from(stage))
+        .copied()
+        .unwrap_or_else(|| *table.last().expect("crit stage table must not be empty"))
+}
+
+fn gen1_critical_hit_chance(context: &MoveContext<'_>) -> Probability {
+    let base_speed = nonzero_or(
+        context.attacker.battle.base_stats.speed,
+        context.attacker.dex.base_stats.speed,
+    );
+    if base_speed == 0 {
+        return Probability::never();
+    }
+
+    let mut numerator = u32::from(base_speed) / 2;
+    if context.move_data.crit_rate > 0 {
+        numerator = numerator.saturating_mul(8);
+    }
+
+    Probability::new(numerator.min(255) as u16, 256)
+}
+
+fn defender_ability_name<'a>(context: &'a MoveContext<'a>) -> Option<&'a str> {
+    let ability_id = context.defender.battle.ability_id?;
+    context
+        .snapshot
+        .abilities
+        .iter()
+        .find(|ability| ability.id == ability_id)
+        .map(|ability| ability.name.as_str())
 }
 
 fn apply_stage_ratio(base: u32, stage: i8) -> u32 {
@@ -357,6 +495,50 @@ mod tests {
 
         assert_eq!(thunder, Accuracy::chance(50));
         assert_eq!(hurricane, Accuracy::chance(50));
+    }
+
+    #[test]
+    fn reports_gen4_standard_critical_hit_probability() {
+        let context = sample_context(
+            Generation::Gen4,
+            Type::Normal,
+            Type::Normal,
+            Type::Normal,
+            false,
+            None,
+        );
+
+        assert_eq!(reported_critical_hit_chance(&context), Probability::new(1, 16));
+    }
+
+    #[test]
+    fn reports_gen4_high_crit_probability() {
+        let context = sample_context_with_crit_rate(
+            Generation::Gen4,
+            Type::Normal,
+            Type::Normal,
+            Type::Normal,
+            false,
+            None,
+            1,
+        );
+
+        assert_eq!(reported_critical_hit_chance(&context), Probability::new(1, 8));
+    }
+
+    #[test]
+    fn shell_armor_blocks_reported_critical_hit_probability() {
+        let context = sample_context_with_defender_ability(
+            Generation::Gen4,
+            Type::Normal,
+            Type::Normal,
+            Type::Normal,
+            false,
+            None,
+            (AbilityId::new(99), "Shell Armor"),
+        );
+
+        assert_eq!(reported_critical_hit_chance(&context), Probability::never());
     }
 
     #[test]
@@ -683,6 +865,57 @@ mod tests {
         )
     }
 
+    fn sample_context_with_crit_rate(
+        generation: Generation,
+        move_type: Type,
+        attacker_type: Type,
+        defender_type: Type,
+        is_physical: bool,
+        weather: Option<Weather>,
+        crit_rate: u8,
+    ) -> MoveContext<'static> {
+        sample_named_context_with_crit_rate(
+            "sample-move",
+            80,
+            100,
+            generation,
+            move_type,
+            attacker_type,
+            defender_type,
+            is_physical,
+            weather,
+            crit_rate,
+        )
+    }
+
+    fn sample_context_with_defender_ability(
+        generation: Generation,
+        move_type: Type,
+        attacker_type: Type,
+        defender_type: Type,
+        is_physical: bool,
+        weather: Option<Weather>,
+        defender_ability: (AbilityId, &str),
+    ) -> MoveContext<'static> {
+        sample_named_context_with_flags(
+            "sample-move",
+            80,
+            100,
+            generation,
+            move_type,
+            attacker_type,
+            defender_type,
+            is_physical,
+            weather,
+            None,
+            Some(defender_ability),
+            StatStages::default(),
+            StatStages::default(),
+            false,
+            0,
+        )
+    }
+
     fn sample_named_context(
         move_name: &str,
         move_power: u16,
@@ -693,6 +926,32 @@ mod tests {
         defender_type: Type,
         is_physical: bool,
         weather: Option<Weather>,
+    ) -> MoveContext<'static> {
+        sample_named_context_with_crit_rate(
+            move_name,
+            move_power,
+            move_accuracy,
+            generation,
+            move_type,
+            attacker_type,
+            defender_type,
+            is_physical,
+            weather,
+            0,
+        )
+    }
+
+    fn sample_named_context_with_crit_rate(
+        move_name: &str,
+        move_power: u16,
+        move_accuracy: u8,
+        generation: Generation,
+        move_type: Type,
+        attacker_type: Type,
+        defender_type: Type,
+        is_physical: bool,
+        weather: Option<Weather>,
+        crit_rate: u8,
     ) -> MoveContext<'static> {
         sample_named_context_with_flags(
             move_name,
@@ -705,9 +964,11 @@ mod tests {
             is_physical,
             weather,
             None,
+            None,
             StatStages::default(),
             StatStages::default(),
             false,
+            crit_rate,
         )
     }
 
@@ -733,9 +994,11 @@ mod tests {
             is_physical,
             weather,
             None,
+            None,
             StatStages::default(),
             StatStages::default(),
             true,
+            0,
         )
     }
 
@@ -756,9 +1019,11 @@ mod tests {
             true,
             None,
             None,
+            None,
             attacker_stages,
             defender_stages,
             false,
+            0,
         )
     }
 
@@ -779,9 +1044,11 @@ mod tests {
             true,
             None,
             None,
+            None,
             attacker_stages,
             defender_stages,
             true,
+            0,
         )
     }
 
@@ -808,9 +1075,11 @@ mod tests {
             is_physical,
             weather,
             attacker_ability,
+            None,
             StatStages::default(),
             StatStages::default(),
             false,
+            0,
         )
     }
 
@@ -825,24 +1094,37 @@ mod tests {
         is_physical: bool,
         weather: Option<Weather>,
         attacker_ability: Option<(AbilityId, &str, Option<StatusCondition>)>,
+        defender_ability: Option<(AbilityId, &str)>,
         attacker_stages: StatStages,
         defender_stages: StatStages,
         is_critical_hit: bool,
+        crit_rate: u8,
     ) -> MoveContext<'static> {
-        let (ability_ids, abilities) = match attacker_ability {
-            Some((ability_id, ability_name, _)) => (
-                vec![ability_id],
-                vec![AbilityData {
-                    id: ability_id,
-                    name: String::from(ability_name),
-                    generation,
-                    is_main_series: true,
-                    short_effect: None,
-                    pokemon_ids: vec![PokemonId::new(1)],
-                }],
-            ),
-            None => (vec![], vec![]),
-        };
+        let mut attacker_ability_ids = Vec::new();
+        let mut defender_ability_ids = Vec::new();
+        let mut abilities = Vec::new();
+        if let Some((ability_id, ability_name, _)) = attacker_ability {
+            attacker_ability_ids.push(ability_id);
+            abilities.push(AbilityData {
+                id: ability_id,
+                name: String::from(ability_name),
+                generation,
+                is_main_series: true,
+                short_effect: None,
+                pokemon_ids: vec![PokemonId::new(1)],
+            });
+        }
+        if let Some((ability_id, ability_name)) = defender_ability {
+            defender_ability_ids.push(ability_id);
+            abilities.push(AbilityData {
+                id: ability_id,
+                name: String::from(ability_name),
+                generation,
+                is_main_series: true,
+                short_effect: None,
+                pokemon_ids: vec![PokemonId::new(2)],
+            });
+        }
         let snapshot = Box::leak(Box::new(DexSnapshot {
             pokemon: vec![
                 PokemonData {
@@ -853,7 +1135,7 @@ mod tests {
                     version_group: VersionGroup::new(generation, "emerald"),
                     primary_type: attacker_type,
                     secondary_type: None,
-                    ability_ids,
+                    ability_ids: attacker_ability_ids,
                     item_ids: vec![],
                     base_stats: rp_pokemon::BaseStats::default(),
                 },
@@ -865,7 +1147,7 @@ mod tests {
                     version_group: VersionGroup::new(generation, "emerald"),
                     primary_type: defender_type,
                     secondary_type: None,
-                    ability_ids: vec![],
+                    ability_ids: defender_ability_ids,
                     item_ids: vec![],
                     base_stats: rp_pokemon::BaseStats::default(),
                 },
@@ -883,7 +1165,7 @@ mod tests {
                 move_type,
                 is_physical,
                 pp: 0,
-                crit_rate: 0,
+                crit_rate,
                 flags: Vec::new(),
             }],
             type_chart: vec![TypeMatchup {
@@ -903,9 +1185,12 @@ mod tests {
         }
         attacker_battle = attacker_battle.with_stat_stages(attacker_stages);
         let attacker_battle = Box::leak(Box::new(attacker_battle));
-        let defender_battle = Box::leak(Box::new(
-            BattlePokemon::new(PokemonId::new(2), 100).with_stat_stages(defender_stages),
-        ));
+        let mut defender_battle =
+            BattlePokemon::new(PokemonId::new(2), 100).with_stat_stages(defender_stages);
+        if let Some((ability_id, _)) = defender_ability {
+            defender_battle = defender_battle.with_ability(ability_id);
+        }
+        let defender_battle = Box::leak(Box::new(defender_battle));
 
         MoveContext {
             snapshot,

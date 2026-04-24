@@ -3,8 +3,8 @@ mod support;
 use rp_battle::{
     Accuracy, BattleAction, BattleMechanics, BattlePokemon, BattleSideSetup, BattleState,
     BattleStateError, BattleStyle, BattleTeam, BattleTurnEvent, BroughtSlot, DamageRange,
-    FieldSlot, MoveOutcome, Side, StatLine, StatStages, StatusCondition, TeamSlot, Terrain,
-    VolatileCondition, Weather,
+    FieldSlot, MoveOutcome, Probability, Side, StatLine, StatStages, StatusCondition, TeamSlot,
+    Terrain, VolatileCondition, Weather,
 };
 use rp_core::{AbilityId, Generation, ItemId, MechanicsFlavor, MoveId, PokemonId, VersionGroup};
 use rp_pokemon::{MoveData, Type};
@@ -6369,6 +6369,280 @@ fn damage_rolls_change_live_damage_under_stub_mechanics() {
 
     assert_eq!(low_roll_battle.on_field(Side::Right).unwrap()[0].current_hp, 139);
     assert_eq!(high_roll_battle.on_field(Side::Right).unwrap()[0].current_hp, 136);
+}
+
+#[test]
+fn critical_hits_change_live_damage_under_stub_mechanics() {
+    let version_group = VersionGroup::new(Generation::Gen4, "diamond-pearl");
+    let mechanics = StubMechanics::new(
+        Generation::Gen4,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+    );
+
+    let battle = || {
+        BattleState::from_teams(
+            support::load_battle_gen4_fixture(),
+            mechanics.clone(),
+            BattleStyle::Singles,
+            BattleSideSetup::singles(
+                BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 120)
+                    .with_level(50)
+                    .with_moves([MoveId::new(3)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(0, 252, 0, 0, 0, 0))
+                    .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 45))]),
+                TeamSlot::new(0),
+            ),
+            BattleSideSetup::singles(
+                BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(3), 151)
+                    .with_level(50)
+                    .with_moves([MoveId::new(4)])
+                    .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                    .with_evs(StatLine::new(252, 0, 252, 0, 0, 0))
+                    .with_base_stats(StatLine::new(44, 48, 65, 50, 64, 43))]),
+                TeamSlot::new(0),
+            ),
+        )
+        .unwrap()
+    };
+
+    let mut normal_battle = battle();
+    normal_battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(3),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    normal_battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    let normal = normal_battle
+        .resolve_turn_with_critical_hits_per_slot([[false, false], [false, false]])
+        .unwrap();
+
+    let mut critical_battle = battle();
+    critical_battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(3),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    critical_battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(4),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    let critical = critical_battle
+        .resolve_turn_with_critical_hits_per_slot([[true, false], [false, false]])
+        .unwrap();
+
+    let normal_outcome = normal
+        .events
+        .iter()
+        .find_map(|event| match event {
+            BattleTurnEvent::MoveUsed {
+                side: Side::Left,
+                outcome,
+                ..
+            } => Some(*outcome),
+            _ => None,
+        })
+        .unwrap();
+    let critical_outcome = critical
+        .events
+        .iter()
+        .find_map(|event| match event {
+            BattleTurnEvent::MoveUsed {
+                side: Side::Left,
+                outcome,
+                ..
+            } => Some(*outcome),
+            _ => None,
+        })
+        .unwrap();
+
+    assert!(critical_outcome.damage.max > normal_outcome.damage.max);
+    assert!(
+        critical_battle.on_field(Side::Right).unwrap()[0].current_hp
+            < normal_battle.on_field(Side::Right).unwrap()[0].current_hp
+    );
+}
+
+#[test]
+fn battle_is_over_when_one_side_has_no_remaining_brought_pokemon() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 95, max: 95 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        sample_left_side(),
+        sample_right_side(95),
+    )
+    .unwrap();
+
+    assert!(!battle.is_over());
+    assert_eq!(battle.winner(), None);
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let _resolved = battle.resolve_turn().unwrap();
+
+    assert!(battle.is_over());
+    assert_eq!(battle.winner(), Some(Side::Left));
+}
+
+#[test]
+fn battle_has_no_winner_when_both_sides_lose_last_pokemon() {
+    let version_group = VersionGroup::new(Generation::Gen1, "red-blue");
+    let mechanics = FixedDamageMechanics::new(
+        Generation::Gen1,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+        DamageRange { min: 0, max: 0 },
+        Accuracy::chance(100),
+    );
+    let mut battle = BattleState::from_teams(
+        support::load_battle_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 100)
+                .with_current_hp(1)
+                .with_status_condition(StatusCondition::Burn)
+                .with_moves([MoveId::new(1)])]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(2), 95)
+                .with_current_hp(1)
+                .with_status_condition(StatusCondition::Poison)
+                .with_moves([MoveId::new(2)])]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    battle
+        .queue_action(
+            Side::Left,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(1),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+    battle
+        .queue_action(
+            Side::Right,
+            BattleAction::UseMove {
+                active_slot: FieldSlot::new(0),
+                move_id: MoveId::new(2),
+                target_slot: FieldSlot::new(0),
+            },
+        )
+        .unwrap();
+
+    let _resolved = battle.resolve_turn().unwrap();
+
+    assert!(battle.is_over());
+    assert_eq!(battle.winner(), None);
+}
+
+#[test]
+fn move_outcome_branches_report_normal_crit_and_probability() {
+    let version_group = VersionGroup::new(Generation::Gen4, "diamond-pearl");
+    let mechanics = StubMechanics::new(
+        Generation::Gen4,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+    );
+    let battle = BattleState::from_teams(
+        support::load_battle_gen4_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 120)
+                .with_level(50)
+                .with_moves([MoveId::new(3)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(0, 252, 0, 0, 0, 0))
+                .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 45))]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(3), 151)
+                .with_level(50)
+                .with_moves([MoveId::new(4)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(252, 0, 252, 0, 0, 0))
+                .with_base_stats(StatLine::new(44, 48, 65, 50, 64, 43))]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    let branches = battle
+        .move_outcome_branches(
+            Side::Left,
+            FieldSlot::new(0),
+            MoveId::new(3),
+            Side::Right,
+            FieldSlot::new(0),
+        )
+        .unwrap();
+
+    assert_eq!(branches.critical_hit_chance, Probability::new(1, 16));
+    assert!(branches.critical.damage.max > branches.normal.damage.max);
+    assert_eq!(branches.pick(false), branches.normal);
+    assert_eq!(branches.pick(true), branches.critical);
 }
 
 #[test]

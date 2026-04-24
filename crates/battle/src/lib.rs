@@ -4,6 +4,7 @@ pub mod state;
 
 pub use mechanics::{
     Accuracy, BattleMechanics, DamageRange, MoveContext, MoveContextPokemon, MoveOutcome,
+    MoveOutcomeBranches, Probability,
 };
 pub use reference::{ReferenceCase, ReferenceEngine, ReferenceMoveValidation};
 pub use state::{

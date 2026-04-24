@@ -2,8 +2,8 @@ mod support;
 
 use rp_battle::{
     mechanics::StubMechanics, BattlePokemon, BattleSideSetup, BattleState, BattleStyle, BattleTeam,
-    FieldSlot, MoveOutcome, ReferenceCase, ReferenceEngine, Side, StatLine, StatStages,
-    StatusCondition, TeamSlot, Terrain, Weather,
+    FieldSlot, MoveOutcome, Probability, ReferenceCase, ReferenceEngine, Side, StatLine,
+    StatStages, StatusCondition, TeamSlot, Terrain, Weather,
 };
 use rp_core::{AbilityId, Generation, MechanicsFlavor, MoveId, PokemonId, SpeciesId, VersionGroup};
 use rp_pokemon::{
@@ -170,6 +170,423 @@ fn critical_hits_match_smogon_for_simple_gen4_damage_case() {
     });
 
     assert_eq!(local.damage, smogon);
+}
+
+#[test]
+fn move_outcome_branches_match_smogon_for_simple_gen4_damage_case() {
+    let version_group = VersionGroup::new(Generation::Gen4, "diamond-pearl");
+    let mechanics = StubMechanics::new(
+        Generation::Gen4,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group,
+    );
+    let battle = BattleState::from_teams(
+        support::load_battle_gen4_fixture(),
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(1), 120)
+                .with_level(50)
+                .with_moves([MoveId::new(3)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(0, 252, 0, 0, 0, 0))
+                .with_base_stats(StatLine::new(45, 49, 49, 65, 65, 45))]),
+            TeamSlot::new(0),
+        ),
+        BattleSideSetup::singles(
+            BattleTeam::new(vec![BattlePokemon::new(PokemonId::new(3), 151)
+                .with_level(50)
+                .with_moves([MoveId::new(4)])
+                .with_ivs(StatLine::new(31, 31, 31, 31, 31, 31))
+                .with_evs(StatLine::new(252, 0, 252, 0, 0, 0))
+                .with_base_stats(StatLine::new(44, 48, 65, 50, 64, 43))]),
+            TeamSlot::new(0),
+        ),
+    )
+    .unwrap();
+
+    let branches = battle
+        .move_outcome_branches(
+            Side::Left,
+            FieldSlot::new(0),
+            MoveId::new(3),
+            Side::Right,
+            FieldSlot::new(0),
+        )
+        .unwrap();
+    let request = SmogonCalcRequest {
+        generation: 4,
+        attacker: SmogonPokemon {
+            name: String::from("Bulbasaur"),
+            level: 50,
+            ivs: StatLine::new(31, 31, 31, 31, 31, 31),
+            evs: StatLine::new(0, 252, 0, 0, 0, 0),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        defender: SmogonPokemon {
+            name: String::from("Squirtle"),
+            level: 50,
+            ivs: StatLine::new(31, 31, 31, 31, 31, 31),
+            evs: StatLine::new(252, 0, 252, 0, 0, 0),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        move_data: SmogonMove {
+            name: String::from("Tackle"),
+        },
+        field: None,
+    };
+
+    assert_eq!(branches.normal.damage, support::smogon_damage_range(&request));
+    assert_eq!(
+        branches.critical.damage,
+        support::smogon_critical_hit_damage_range(&request)
+    );
+    assert_eq!(branches.critical_hit_chance, Probability::new(1, 16));
+}
+
+#[test]
+fn move_outcome_branches_match_smogon_for_stage_modified_damage() {
+    let generation = Generation::Gen4;
+    let version_group = "diamond-pearl";
+    let snapshot = single_move_fixture(
+        generation,
+        version_group,
+        pokemon_entry(133, "Eevee", generation, version_group, Type::Normal, None),
+        pokemon_entry(300, "Skitty", generation, version_group, Type::Normal, None),
+        move_entry(
+            1,
+            "Tackle",
+            generation,
+            version_group,
+            35,
+            Type::Normal,
+            true,
+        ),
+        vec![],
+    );
+    let attacker = BattlePokemon::new(PokemonId::new(133), 200)
+        .with_level(50)
+        .with_moves([MoveId::new(1)])
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(55, 55, 50, 45, 65, 55))
+        .with_stat_stages(StatStages {
+            attack: 2,
+            ..StatStages::default()
+        });
+    let defender = BattlePokemon::new(PokemonId::new(300), 200)
+        .with_level(50)
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(50, 45, 45, 35, 35, 50))
+        .with_stat_stages(StatStages {
+            defense: 1,
+            ..StatStages::default()
+        });
+    let request = SmogonCalcRequest {
+        generation: 4,
+        attacker: SmogonPokemon {
+            name: String::from("Eevee"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages {
+                attack: 2,
+                ..StatStages::default()
+            },
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        defender: SmogonPokemon {
+            name: String::from("Skitty"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages {
+                defense: 1,
+                ..StatStages::default()
+            },
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        move_data: SmogonMove {
+            name: String::from("Tackle"),
+        },
+        field: None,
+    };
+
+    assert_branch_damage_matches_smogon(
+        snapshot,
+        generation,
+        version_group,
+        attacker,
+        defender,
+        MoveId::new(1),
+        request,
+        Probability::new(1, 16),
+        None,
+        None,
+    );
+}
+
+#[test]
+fn move_outcome_branches_match_smogon_when_shell_armor_blocks_crits() {
+    let generation = Generation::Gen4;
+    let version_group = "diamond-pearl";
+    let snapshot = single_move_fixture_with_support(
+        generation,
+        version_group,
+        pokemon_entry(133, "Eevee", generation, version_group, Type::Normal, None),
+        pokemon_entry(370, "Luvdisc", generation, version_group, Type::Water, None)
+            .with_abilities([AbilityId::new(200)]),
+        move_entry(
+            1,
+            "Tackle",
+            generation,
+            version_group,
+            35,
+            Type::Normal,
+            true,
+        ),
+        vec![],
+        vec![ability_entry(
+            200,
+            "Shell Armor",
+            generation,
+            [PokemonId::new(370)],
+        )],
+        vec![],
+    );
+    let attacker = BattlePokemon::new(PokemonId::new(133), 200)
+        .with_level(50)
+        .with_moves([MoveId::new(1)])
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(55, 55, 50, 45, 65, 55));
+    let defender = BattlePokemon::new(PokemonId::new(370), 200)
+        .with_level(50)
+        .with_ability(AbilityId::new(200))
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(43, 30, 55, 40, 65, 97));
+    let request = SmogonCalcRequest {
+        generation: 4,
+        attacker: SmogonPokemon {
+            name: String::from("Eevee"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        defender: SmogonPokemon {
+            name: String::from("Luvdisc"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: Some(String::from("Shell Armor")),
+            status: None,
+        },
+        move_data: SmogonMove {
+            name: String::from("Tackle"),
+        },
+        field: None,
+    };
+
+    assert_branch_damage_matches_smogon(
+        snapshot,
+        generation,
+        version_group,
+        attacker,
+        defender,
+        MoveId::new(1),
+        request,
+        Probability::never(),
+        None,
+        None,
+    );
+}
+
+#[test]
+fn move_outcome_branches_match_smogon_for_high_crit_rate_move() {
+    let generation = Generation::Gen4;
+    let version_group = "diamond-pearl";
+    let snapshot = single_move_fixture(
+        generation,
+        version_group,
+        pokemon_entry(133, "Eevee", generation, version_group, Type::Normal, None),
+        pokemon_entry(300, "Skitty", generation, version_group, Type::Normal, None),
+        move_entry_with_crit_rate(
+            163,
+            "Slash",
+            generation,
+            version_group,
+            70,
+            Type::Normal,
+            true,
+            1,
+        ),
+        vec![],
+    );
+    let attacker = BattlePokemon::new(PokemonId::new(133), 200)
+        .with_level(50)
+        .with_moves([MoveId::new(163)])
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(55, 55, 50, 45, 65, 55));
+    let defender = BattlePokemon::new(PokemonId::new(300), 200)
+        .with_level(50)
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(50, 45, 45, 35, 35, 50));
+    let request = SmogonCalcRequest {
+        generation: 4,
+        attacker: SmogonPokemon {
+            name: String::from("Eevee"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        defender: SmogonPokemon {
+            name: String::from("Skitty"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        move_data: SmogonMove {
+            name: String::from("Slash"),
+        },
+        field: None,
+    };
+
+    assert_branch_damage_matches_smogon(
+        snapshot,
+        generation,
+        version_group,
+        attacker,
+        defender,
+        MoveId::new(163),
+        request,
+        Probability::new(1, 8),
+        None,
+        None,
+    );
+}
+
+#[test]
+fn move_outcome_branches_match_smogon_when_battle_armor_blocks_crits() {
+    let generation = Generation::Gen4;
+    let version_group = "diamond-pearl";
+    let snapshot = single_move_fixture_with_support(
+        generation,
+        version_group,
+        pokemon_entry(133, "Eevee", generation, version_group, Type::Normal, None),
+        pokemon_entry(140, "Kabuto", generation, version_group, Type::Rock, Some(Type::Water))
+            .with_abilities([AbilityId::new(201)]),
+        move_entry(
+            1,
+            "Tackle",
+            generation,
+            version_group,
+            35,
+            Type::Normal,
+            true,
+        ),
+        vec![TypeMatchup {
+            attacking_type: Type::Normal,
+            defending_type: Type::Rock,
+            modifier_percent: 50,
+        }],
+        vec![ability_entry(
+            201,
+            "Battle Armor",
+            generation,
+            [PokemonId::new(140)],
+        )],
+        vec![],
+    );
+    let attacker = BattlePokemon::new(PokemonId::new(133), 200)
+        .with_level(50)
+        .with_moves([MoveId::new(1)])
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(55, 55, 50, 45, 65, 55));
+    let defender = BattlePokemon::new(PokemonId::new(140), 200)
+        .with_level(50)
+        .with_ability(AbilityId::new(201))
+        .with_ivs(max_ivs())
+        .with_evs(StatLine::zero())
+        .with_base_stats(StatLine::new(30, 80, 90, 55, 45, 55));
+    let request = SmogonCalcRequest {
+        generation: 4,
+        attacker: SmogonPokemon {
+            name: String::from("Eevee"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: None,
+            status: None,
+        },
+        defender: SmogonPokemon {
+            name: String::from("Kabuto"),
+            level: 50,
+            ivs: max_ivs(),
+            evs: StatLine::zero(),
+            boosts: StatStages::default(),
+            current_hp: None,
+            item: None,
+            ability: Some(String::from("Battle Armor")),
+            status: None,
+        },
+        move_data: SmogonMove {
+            name: String::from("Tackle"),
+        },
+        field: None,
+    };
+
+    assert_branch_damage_matches_smogon(
+        snapshot,
+        generation,
+        version_group,
+        attacker,
+        defender,
+        MoveId::new(1),
+        request,
+        Probability::never(),
+        None,
+        None,
+    );
 }
 
 #[test]
@@ -4398,6 +4815,57 @@ fn assert_damage_matches_smogon(
     assert_eq!(local.damage, smogon, "{label}");
 }
 
+fn assert_branch_damage_matches_smogon(
+    snapshot: DexSnapshot,
+    generation: Generation,
+    version_group_key: &str,
+    attacker: BattlePokemon,
+    defender: BattlePokemon,
+    move_id: MoveId,
+    request: SmogonCalcRequest,
+    expected_crit_probability: Probability,
+    terrain: Option<Terrain>,
+    weather: Option<Weather>,
+) {
+    let version_group = VersionGroup::new(generation, version_group_key);
+    let mechanics = StubMechanics::new(
+        generation,
+        MechanicsFlavor::CartridgeAccurate,
+        version_group.clone(),
+    );
+    let mut battle = BattleState::from_teams(
+        snapshot,
+        mechanics,
+        BattleStyle::Singles,
+        BattleSideSetup::singles(BattleTeam::new(vec![attacker]), TeamSlot::new(0)),
+        BattleSideSetup::singles(BattleTeam::new(vec![defender]), TeamSlot::new(0)),
+    )
+    .unwrap();
+    if let Some(terrain) = terrain {
+        battle = battle.with_terrain(terrain);
+    }
+    if let Some(weather) = weather {
+        battle = battle.with_weather(weather);
+    }
+
+    let branches = battle
+        .move_outcome_branches(
+            Side::Left,
+            FieldSlot::new(0),
+            move_id,
+            Side::Right,
+            FieldSlot::new(0),
+        )
+        .unwrap();
+
+    assert_eq!(branches.normal.damage, support::smogon_damage_range(&request));
+    assert_eq!(
+        branches.critical.damage,
+        support::smogon_critical_hit_damage_range(&request)
+    );
+    assert_eq!(branches.critical_hit_chance, expected_crit_probability);
+}
+
 fn single_move_fixture(
     generation: Generation,
     version_group_key: &str,
@@ -4493,6 +4961,28 @@ fn move_entry(
     move_type: Type,
     is_physical: bool,
 ) -> MoveData {
+    move_entry_with_crit_rate(
+        id,
+        name,
+        generation,
+        version_group_key,
+        power,
+        move_type,
+        is_physical,
+        0,
+    )
+}
+
+fn move_entry_with_crit_rate(
+    id: u32,
+    name: &str,
+    generation: Generation,
+    version_group_key: &str,
+    power: u16,
+    move_type: Type,
+    is_physical: bool,
+    crit_rate: u8,
+) -> MoveData {
     MoveData {
         id: MoveId::new(id),
         name: String::from(name),
@@ -4506,7 +4996,7 @@ fn move_entry(
         move_type,
         is_physical,
         pp: 0,
-        crit_rate: 0,
+        crit_rate,
         flags: Vec::new(),
     }
 }

@@ -54,40 +54,24 @@ Still missing at a high level: selecting a single random damage roll from the ra
 
 `rp-battle` should grow by landing small, reference-checked parity slices instead of trying to jump straight to a full engine.
 
-Current sequencing:
+What is still not done yet:
 
-1. ~~Singles turn order parity~~ ✓
-   - ~~speed-based move ordering for currently supported damaging moves~~
-   - ~~deterministic tie handling until explicit RNG/tie policy is modeled~~
-   - ~~keep switches resolving before move execution~~
-2. ~~Singles hit-flow parity~~ ✓
-   - ~~type immunity short-circuiting~~
-   - ~~accuracy/evasion handling in turn resolution~~
-   - ~~explicit miss events and no-damage outcomes~~
-3. Singles damage-flow parity (mostly done)
-   - critical hits — **not yet**
-   - random damage roll selection (currently always uses max roll) — **not yet**
-   - ~~generation-specific modifiers where current stub logic is incomplete~~
-4. Singles post-move parity (mostly done)
-   - ~~faint sequencing~~
-   - ~~end-of-turn and residual effect hooks (weather damage, burn/poison/toxic residual)~~
-   - forced switch after KO — **not yet**
-5. ~~Action-generation parity~~ ✓
-   - ~~enumerate legal moves and switches from a live `BattleState`~~
-   - ~~prevent illegal selections from being offered, not just rejected~~
-6. Status condition turn effects
-   - ~~sleep and freeze blocking move execution~~
-   - ~~sleep countdown/wake-up and freeze thaw handling~~
-   - ~~paralysis 25% chance to skip turn~~
-   - PP tracking on `BattlePokemon`; Struggle when all moves are out of PP — **not yet**
-7. Search interface
-   - `Clone` on `BattleState<M>` (needed to fork state at each search node) — **not yet**
-   - `is_over() -> bool` and `winner() -> Option<Side>` (needed to detect terminal states) — **not yet**
-   - non-mutating `simulate_turn` that returns a new state rather than mutating in place — **not yet**
-   - state evaluation heuristic (HP fraction, type matchup, speed tier) as a hook for non-terminal scoring — **not yet**
-8. Generation expansion
-   - make mechanics differences explicit per generation/version-group (in progress — physical/special split, damage rolls, terrain generation gating done)
-   - widen validated singles support before attempting doubles
+1. Live critical-hit resolution
+   - the damage code supports critical-hit math, but turn resolution does not yet roll or apply crits during normal battle execution
+2. Default random damage rolls
+   - turn resolution still defaults to the max roll unless the caller injects explicit damage rolls
+3. Search-oriented battle helpers
+   - `BattleState<M>` is not `Clone`
+   - `is_over() -> bool` and `winner() -> Option<Side>` do not exist yet
+   - there is no non-mutating `simulate_turn` helper
+   - there is no state evaluation heuristic hook yet
+4. Exhaustive differential coverage against Smogon
+   - add generated or table-driven tests for each implemented damage-affecting ability in each supported generation
+   - add generated or table-driven tests for each implemented damage-affecting item in each supported generation
+   - cross-reference each case against Smogon's calculator instead of relying on hand-written spot checks
+5. Broader mechanics coverage
+   - generation/version-group differences are only partially modeled
+   - validated support is still centered on singles, with doubles only partially exercised
 
 Execution rules for this roadmap:
 

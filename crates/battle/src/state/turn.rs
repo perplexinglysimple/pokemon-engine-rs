@@ -14,6 +14,7 @@ impl<M: BattleMechanics> BattleState<M> {
         self.resolve_turn_with_rolls_per_slot(
             [[1, 1], [1, 1]],
             [[100, 100], [100, 100]],
+            [[false, false], [false, false]],
             default_damage_rolls(self.generation),
         )
     }
@@ -28,6 +29,7 @@ impl<M: BattleMechanics> BattleState<M> {
                 [accuracy_rolls[Side::Right.index()]; 2],
             ],
             [[100, 100], [100, 100]],
+            [[false, false], [false, false]],
             default_damage_rolls(self.generation),
         )
     }
@@ -39,6 +41,7 @@ impl<M: BattleMechanics> BattleState<M> {
         self.resolve_turn_with_rolls_per_slot(
             [[1, 1], [1, 1]],
             status_rolls,
+            [[false, false], [false, false]],
             default_damage_rolls(self.generation),
         )
     }
@@ -50,6 +53,19 @@ impl<M: BattleMechanics> BattleState<M> {
         self.resolve_turn_with_rolls_per_slot(
             accuracy_rolls,
             [[100, 100], [100, 100]],
+            [[false, false], [false, false]],
+            default_damage_rolls(self.generation),
+        )
+    }
+
+    pub fn resolve_turn_with_critical_hits_per_slot(
+        &mut self,
+        critical_hits: [[bool; 2]; 2],
+    ) -> Result<ResolvedTurn, BattleStateError> {
+        self.resolve_turn_with_rolls_per_slot(
+            [[1, 1], [1, 1]],
+            [[100, 100], [100, 100]],
+            critical_hits,
             default_damage_rolls(self.generation),
         )
     }
@@ -58,25 +74,37 @@ impl<M: BattleMechanics> BattleState<M> {
         &mut self,
         damage_rolls: [[u16; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
-        self.resolve_turn_with_rolls_per_slot([[1, 1], [1, 1]], [[100, 100], [100, 100]], damage_rolls)
+        self.resolve_turn_with_rolls_per_slot(
+            [[1, 1], [1, 1]],
+            [[100, 100], [100, 100]],
+            [[false, false], [false, false]],
+            damage_rolls,
+        )
     }
 
     fn resolve_turn_with_rolls_per_slot(
         &mut self,
         accuracy_rolls: [[u8; 2]; 2],
         status_rolls: [[u8; 2]; 2],
+        critical_hits: [[bool; 2]; 2],
         damage_rolls: [[u16; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
         validate_accuracy_rolls_per_slot(accuracy_rolls)?;
         validate_status_rolls_per_slot(status_rolls)?;
         validate_damage_rolls_per_slot(self.generation, damage_rolls)?;
-        self.resolve_turn_with_validated_rolls(accuracy_rolls, status_rolls, damage_rolls)
+        self.resolve_turn_with_validated_rolls(
+            accuracy_rolls,
+            status_rolls,
+            critical_hits,
+            damage_rolls,
+        )
     }
 
     fn resolve_turn_with_validated_rolls(
         &mut self,
         accuracy_rolls: [[u8; 2]; 2],
         status_rolls: [[u8; 2]; 2],
+        critical_hits: [[bool; 2]; 2],
         damage_rolls: [[u16; 2]; 2],
     ) -> Result<ResolvedTurn, BattleStateError> {
         let forced_switch_phase = self.forced_switch_phase_active()?;
@@ -132,6 +160,7 @@ impl<M: BattleMechanics> BattleState<M> {
             let active_slot = move_action.active_slot;
             let move_id = move_action.move_id;
             let target_slot = move_action.target_slot;
+            let is_critical_hit = critical_hits[side.index()][active_slot.index()];
             let attacker = self.active_pokemon(side, active_slot)?;
             if attacker.current_hp == 0
                 || !self.status_allows_action(
@@ -238,7 +267,14 @@ impl<M: BattleMechanics> BattleState<M> {
                     continue;
                 }
                 let context =
-                    self.move_context(side, active_slot, move_id, target.side, target.slot)?;
+                    self.move_context_with_critical_hit(
+                        side,
+                        active_slot,
+                        move_id,
+                        target.side,
+                        target.slot,
+                        is_critical_hit,
+                    )?;
                 if move_has_no_effect(&context) {
                     let outcome = self.mechanics.move_outcome(context);
                     events.push(BattleTurnEvent::MoveHadNoEffect {
@@ -412,7 +448,14 @@ impl<M: BattleMechanics> BattleState<M> {
                 let target_team_slot =
                     self.sides[target.side.index()].brought[target_brought_slot.index()];
                 let applied_damage = self.mechanics.damage_for_roll(
-                    self.move_context(side, active_slot, move_id, target.side, target.slot)?,
+                    self.move_context_with_critical_hit(
+                        side,
+                        active_slot,
+                        move_id,
+                        target.side,
+                        target.slot,
+                        is_critical_hit,
+                    )?,
                     damage_rolls[side.index()][active_slot.index()],
                 );
                 let target_pokemon =

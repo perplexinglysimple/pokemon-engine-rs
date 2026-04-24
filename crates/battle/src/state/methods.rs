@@ -5,7 +5,7 @@ use super::{
     BattleAction, BattlePokemon, BattleSide, BattleSideSetup, BattleState, BattleStateError,
     BattleStyle, BattleTeam, BroughtSlot, FieldSlot, Side, TeamSlot, Terrain, Weather,
 };
-use crate::mechanics::{BattleMechanics, MoveContext, MoveContextPokemon};
+use crate::mechanics::{BattleMechanics, MoveContext, MoveContextPokemon, MoveOutcomeBranches};
 use crate::reference::{ReferenceCase, ReferenceEngine, ReferenceMoveValidation};
 
 impl<M: BattleMechanics> BattleState<M> {
@@ -153,6 +153,22 @@ impl<M: BattleMechanics> BattleState<M> {
             .collect())
     }
 
+    pub fn is_over(&self) -> bool {
+        !self.side_has_usable_brought_pokemon(Side::Left)
+            || !self.side_has_usable_brought_pokemon(Side::Right)
+    }
+
+    pub fn winner(&self) -> Option<Side> {
+        match (
+            self.side_has_usable_brought_pokemon(Side::Left),
+            self.side_has_usable_brought_pokemon(Side::Right),
+        ) {
+            (true, false) => Some(Side::Left),
+            (false, true) => Some(Side::Right),
+            _ => None,
+        }
+    }
+
     pub fn queue_action(
         &mut self,
         side: Side,
@@ -270,6 +286,16 @@ impl<M: BattleMechanics> BattleState<M> {
         Ok(slots)
     }
 
+    fn side_has_usable_brought_pokemon(&self, side: Side) -> bool {
+        self.sides
+            .get(side.index())
+            .is_some_and(|setup| {
+                setup.brought.iter().any(|team_slot| {
+                    setup.team.pokemon[team_slot.index()].current_hp > 0
+                })
+            })
+    }
+
     pub(super) fn forced_switch_phase_active(&self) -> Result<bool, BattleStateError> {
         Ok(!self.forced_switch_slots(Side::Left)?.is_empty()
             || !self.forced_switch_slots(Side::Right)?.is_empty())
@@ -301,6 +327,39 @@ impl<M: BattleMechanics> BattleState<M> {
         }
 
         Ok(true)
+    }
+
+    pub fn move_outcome_branches(
+        &self,
+        side: Side,
+        active_slot: FieldSlot,
+        move_id: rp_core::MoveId,
+        defender_side: Side,
+        target_slot: FieldSlot,
+    ) -> Result<MoveOutcomeBranches, BattleStateError> {
+        self.validate_side_index(side)?;
+        self.validate_active_slot(side, active_slot)?;
+        self.validate_side_index(defender_side)?;
+        self.validate_target_slot(defender_side, target_slot)?;
+
+        let attacker = self.active_pokemon(side, active_slot)?;
+        if !attacker.move_ids.contains(&move_id) && !is_struggle_move(&self.snapshot, move_id) {
+            return Err(BattleStateError::MoveNotKnown {
+                pokemon_id: attacker.pokemon_id,
+                move_id,
+            });
+        }
+
+        let context = self.move_context_with_critical_hit(
+            side,
+            active_slot,
+            move_id,
+            defender_side,
+            target_slot,
+            false,
+        )?;
+
+        Ok(self.mechanics.move_outcome_branches(context))
     }
 
     pub fn validate_move_against_reference<E: ReferenceEngine>(
